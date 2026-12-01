@@ -397,6 +397,22 @@ try {
         $Row = $S2.Rows | Where-Object { $_.Check -eq 'Inputs' } | Select-Object -First 1
         Assert-That ("$($Row.Detail)" -like "*| OU $($E.OU) ($($E.From)*" -and "$($Row.Detail)" -like "*| GPOs '$($E.Gpo.Audit)' / '$($E.Gpo.Enforce)' (from $($E.GpoFrom))") "$K step 2 target OU and GPO names" "$($Row.Detail)"
         & $CheckPublished $E 'Audit' $KitAuditHash $Other
+        # A WDAC GPO that carries another policy GUID: step 2 refuses (devices would run both base policies), step 0 FAILs the row
+        if ($K -eq $Enclaves[0].Key) {
+            $GA = $Global:WdacSim.Gpos[$E.Gpo.Audit]
+            $ManFile = Join-Path $Global:WdacSim.SysvolPolicies ('{' + $GA.Id.ToString().ToUpper() + '}\Machine\Scripts\Startup\WDAC\manifest.json')
+            $OrigBytes = [IO.File]::ReadAllBytes($ManFile)
+            $OtherGuid = '{11111111-2222-3333-4444-555555555555}'
+            [IO.File]::WriteAllText($ManFile, ([Text.Encoding]::UTF8.GetString($OrigBytes)).Replace($Guid, $OtherGuid), (New-Object Text.UTF8Encoding($false)))
+            $CallsBefore = $Global:WdacSim.Calls.Count
+            try {
+                $S2G = Invoke-WdacStep (Join-Path $Scr '2_GPO_create_gpos.ps1') @{ Mode = 'Audit'; NoConfirm = $true }
+                $S0G = Invoke-WdacStep (Join-Path $Scr '0_GPO_pre-flight.ps1')
+            }
+            finally { [IO.File]::WriteAllBytes($ManFile, $OrigBytes) }
+            $Row0 = $S0G.Rows | Where-Object { $_.Check -eq 'Published Audit package' } | Select-Object -First 1
+            Assert-That ($S2G.ExitCode -eq 1 -and (Format-Fails $S2G) -like '*two base policies intersect*' -and $Global:WdacSim.Calls.Count -eq $CallsBefore -and $Row0.Status -eq 'FAIL') "$K step 2 refuses a GPO with another policy GUID" "exit $($S2G.ExitCode), $($Global:WdacSim.Calls.Count - $CallsBefore) simulated change(s); step 0 row [$($Row0.Status)]"
+        }
 
         # steps 4 and 3 for Audit
         $S4 = Invoke-WdacStep (Join-Path $Scr '4_GPO_validate_gpos.ps1') @{ Mode = 'Audit' }

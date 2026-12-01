@@ -1,21 +1,21 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>WDAC GPO How-To</title>
+<title>WDAC GPO How-To: Audit, Screen, Enforce</title>
 <style>
 :root{--bg:#f3f5fb;--panel:#fff;--ink:#141824;--muted:#5b6475;--line:#e2e7f0;--soft:#f7f9fd;--accent:#2563eb;
---prep:#2563eb;--build:#7c3aed;--publish:#db2777;--audit:#d97706;--enforce:#16a34a;--verify:#0891b2;--ops:#475569;--stig:#dc2626;
+--prep:#2563eb;--build:#7c3aed;--publish:#db2777;--audit:#d97706;--screen:#0d9488;--enforce:#16a34a;--verify:#0891b2;--ops:#475569;--stig:#dc2626;
 --ok:#15803d;--ok-bg:#dcfce7;--bad:#b91c1c;--bad-bg:#fee2e2;--warn:#a16207;--warn-bg:#fef3c7;--info:#1d4ed8;--info-bg:#dbeafe;
 --code-bg:#edf1f8;--term:#0f172a;--term-ink:#e2e8f0;--term-line:#1f2a44;--th:#f0f3fa;
 --shadow:0 1px 2px rgba(16,24,40,.05),0 10px 30px -14px rgba(16,24,40,.22)}
 @media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--bg:#0a0e16;--panel:#121826;--ink:#e7eaf2;--muted:#9aa4b6;--line:#24304a;--soft:#0f1522;--accent:#60a5fa;
---prep:#60a5fa;--build:#a78bfa;--publish:#f472b6;--audit:#fbbf24;--enforce:#4ade80;--verify:#22d3ee;--ops:#94a3b8;--stig:#f87171;
+--prep:#60a5fa;--build:#a78bfa;--publish:#f472b6;--audit:#fbbf24;--screen:#2dd4bf;--enforce:#4ade80;--verify:#22d3ee;--ops:#94a3b8;--stig:#f87171;
 --ok:#4ade80;--ok-bg:#12331f;--bad:#fca5a5;--bad-bg:#3b1518;--warn:#fcd34d;--warn-bg:#3a2c0b;--info:#93c5fd;--info-bg:#132a4a;
 --code-bg:#1a2234;--term:#070b13;--term-ink:#e2e8f0;--term-line:#1f2a44;--th:#172034;--shadow:0 1px 2px rgba(0,0,0,.4),0 12px 32px -16px rgba(0,0,0,.7)}}
 :root[data-theme="dark"]{--bg:#0a0e16;--panel:#121826;--ink:#e7eaf2;--muted:#9aa4b6;--line:#24304a;--soft:#0f1522;--accent:#60a5fa;
---prep:#60a5fa;--build:#a78bfa;--publish:#f472b6;--audit:#fbbf24;--enforce:#4ade80;--verify:#22d3ee;--ops:#94a3b8;--stig:#f87171;
+--prep:#60a5fa;--build:#a78bfa;--publish:#f472b6;--audit:#fbbf24;--screen:#2dd4bf;--enforce:#4ade80;--verify:#22d3ee;--ops:#94a3b8;--stig:#f87171;
 --ok:#4ade80;--ok-bg:#12331f;--bad:#fca5a5;--bad-bg:#3b1518;--warn:#fcd34d;--warn-bg:#3a2c0b;--info:#93c5fd;--info-bg:#132a4a;
 --code-bg:#1a2234;--term:#070b13;--term-ink:#e2e8f0;--term-line:#1f2a44;--th:#172034;--shadow:0 1px 2px rgba(0,0,0,.4),0 12px 32px -16px rgba(0,0,0,.7)}
-.p-prep{--p:var(--prep)}.p-build{--p:var(--build)}.p-publish{--p:var(--publish)}.p-audit{--p:var(--audit)}.p-enforce{--p:var(--enforce)}.p-verify{--p:var(--verify)}.p-ops{--p:var(--ops)}.p-stig{--p:var(--stig)}
+.p-prep{--p:var(--prep)}.p-build{--p:var(--build)}.p-publish{--p:var(--publish)}.p-audit{--p:var(--audit)}.p-screen{--p:var(--screen)}.p-enforce{--p:var(--enforce)}.p-verify{--p:var(--verify)}.p-ops{--p:var(--ops)}.p-stig{--p:var(--stig)}
 *{box-sizing:border-box}html{scroll-behavior:smooth}
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.65 "Segoe UI Variable Text","Segoe UI",system-ui,-apple-system,Roboto,Arial,sans-serif;
 background-image:radial-gradient(1200px 500px at 100% -10%,color-mix(in srgb,var(--build) 10%,transparent),transparent),radial-gradient(900px 420px at -10% 0%,color-mix(in srgb,var(--prep) 10%,transparent),transparent);background-attachment:fixed}
@@ -35,7 +35,7 @@ header.hero::before{width:420px;height:420px;right:-120px;top:-180px;background:
 header.hero::after{width:360px;height:360px;left:-140px;bottom:-200px;background:radial-gradient(circle,#f472b6,transparent 65%)}
 header.hero>*{position:relative;z-index:1}
 .hero .eyebrow{color:rgba(255,255,255,.82);font-size:12.5px;letter-spacing:.08em;text-transform:uppercase;margin:0 0 10px;font-weight:600}
-.hero p.lead{color:rgba(255,255,255,.92);font-size:16px;max-width:900px;margin:0}
+.hero p.lead{color:rgba(255,255,255,.92);font-size:16px;max-width:920px;margin:0}
 .hero code{background:rgba(255,255,255,.16);color:#fff}
 .hero .tags{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 14px}
 .hero .tag{display:inline-flex;align-items:center;gap:6px;padding:4px 11px;border-radius:999px;font-size:12.5px;font-weight:600;background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.28)}
@@ -60,7 +60,7 @@ pre code{background:none;padding:0;white-space:pre;color:inherit}
 pre:not(.out){background:var(--term);color:var(--term-ink);border:1px solid var(--term-line);padding-top:34px;box-shadow:inset 0 1px 0 rgba(255,255,255,.04)}
 pre:not(.out)::before{content:"";position:absolute;left:14px;top:13px;width:9px;height:9px;border-radius:50%;background:#f87171;box-shadow:14px 0 0 #fbbf24,28px 0 0 #4ade80}
 pre:not(.out)::after{content:"PowerShell";position:absolute;left:58px;top:7px;font:600 11px "Segoe UI",sans-serif;letter-spacing:.04em;color:#7c8aa5}
-pre.out{background:var(--soft);border:1px dashed color-mix(in srgb,var(--p,var(--accent)) 45%,var(--line));color:var(--ink)}
+pre.out{padding-top:28px;background:var(--soft);border:1px dashed color-mix(in srgb,var(--p,var(--accent)) 45%,var(--line));color:var(--ink)}
 pre.out::before{content:"EXAMPLE OUTPUT";position:absolute;top:7px;right:12px;font:700 10.5px "Segoe UI",sans-serif;letter-spacing:.08em;color:var(--p,var(--muted))}
 .copy{position:absolute;top:6px;right:8px;font:600 11.5px "Segoe UI",sans-serif;padding:3px 10px;border-radius:7px;border:1px solid #2b3a5c;background:#16213a;color:#cbd5e1;cursor:pointer}
 .copy:hover{background:#1e2c4d;color:#fff}
@@ -70,22 +70,32 @@ th,td{padding:8px 11px;border-bottom:1px solid var(--line);vertical-align:top;te
 tbody tr:nth-child(even) td{background:color-mix(in srgb,var(--soft) 70%,transparent)}tbody tr:last-child td{border-bottom:none}td:first-child code{white-space:nowrap;word-break:normal}
 /* callouts */
 .note{--n:var(--accent);background:color-mix(in srgb,var(--n) 9%,var(--panel));border:1px solid color-mix(in srgb,var(--n) 28%,transparent);border-left:5px solid var(--n);padding:11px 15px;border-radius:12px;margin:14px 0}
-.note.warn{--n:var(--audit)}.note.ok{--n:var(--enforce)}.note.bad{--n:var(--stig)}
+.note.warn{--n:var(--audit)}.note.ok{--n:var(--enforce)}.note.bad{--n:var(--stig)}.note.screen{--n:var(--screen)}
 .note b.t{display:block;margin-bottom:3px;color:var(--n)}
 /* step cards */
 .step{--p:var(--accent);background:var(--panel);border:1px solid var(--line);border-radius:18px;margin:0 0 22px;overflow:hidden;box-shadow:var(--shadow);border-left:6px solid var(--p)}
 .step>.sh{display:flex;gap:14px;align-items:center;padding:16px 22px;background:linear-gradient(90deg,color-mix(in srgb,var(--p) 16%,var(--panel)),var(--panel) 70%);border-bottom:1px solid var(--line)}
-.step>.sh .num{flex:0 0 auto;width:46px;height:46px;border-radius:14px;display:grid;place-items:center;font-weight:800;font-size:19px;color:#fff;
+.step>.sh .num{flex:0 0 auto;min-width:46px;height:46px;padding:0 8px;border-radius:14px;display:grid;place-items:center;font-weight:800;font-size:19px;color:#fff;
 background:linear-gradient(135deg,var(--p),color-mix(in srgb,var(--p) 55%,#000));box-shadow:0 8px 18px -8px color-mix(in srgb,var(--p) 80%,transparent)}
 .step>.sh h2{margin:0;font-size:19px}.step>.sh .ph{display:block;font-size:11.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--p)}
 .step>.sh .where{margin-left:auto;font-size:12px;color:var(--muted);white-space:nowrap;padding:4px 10px;border-radius:999px;background:var(--soft);border:1px solid var(--line)}
 .step>.sb{padding:4px 22px 18px}
 .lbl{display:inline-flex;align-items:center;gap:7px;font-size:11.5px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--p,var(--muted));margin:16px 0 4px}
 .lbl::before{content:"";width:8px;height:8px;border-radius:2px;background:var(--p,var(--muted))}
+/* phase banners */
+.phase{display:flex;align-items:center;gap:14px;margin:30px 0 14px;padding:0 4px}
+.phase .bar{flex:1;height:2px;background:linear-gradient(90deg,var(--p),transparent)}
+.phase b{font-size:12.5px;letter-spacing:.12em;text-transform:uppercase;color:var(--p)}
+.phase span.d{font-size:13px;color:var(--muted)}
 /* flow + misc */
 .flow{display:flex;flex-wrap:wrap;gap:8px;align-items:stretch;margin:12px 0}
 .flow .box{flex:1 1 150px;border:1px solid var(--line);border-top:4px solid var(--p,var(--accent));border-radius:12px;padding:10px 12px;background:var(--soft);font-size:13px}
-.flow .box b{display:block;font-size:13.5px;margin-bottom:2px;color:var(--p,var(--ink))}.flow .arr{align-self:center;color:var(--muted);font-weight:700;font-size:18px}
+.flow .box>b:first-child{display:block;font-size:13.5px;margin-bottom:2px;color:var(--p,var(--ink))}.flow .arr{align-self:center;color:var(--muted);font-weight:700;font-size:18px}
+.flowlbl{font-size:11.5px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--p);margin:14px 0 0}
+figure.dia{margin:14px 0 8px;border-radius:14px;overflow:hidden;border:1px solid var(--line);background:#0a0e1a}
+figure.dia img{display:block;width:100%;height:auto}
+figure.dia figcaption{font-size:12.5px;color:var(--muted);padding:8px 12px;background:var(--soft);border-top:1px solid var(--line)}
+figure.dia .miss{display:none;padding:18px;color:#cbd5e1;font-size:13px}figure.dia.missing a.img{display:none}figure.dia.missing .miss{display:block}
 ul.check{list-style:none;padding-left:0;margin:0}ul.check li{padding:9px 4px;border-bottom:1px dashed var(--line)}ul.check li:last-child{border-bottom:none}
 ul.check label{display:flex;gap:12px;align-items:flex-start;cursor:pointer}ul.check input{margin-top:4px;width:18px;height:18px;accent-color:var(--enforce)}
 nav section{padding-bottom:16px}nav ol{columns:2;column-gap:36px;margin:6px 0 0;padding-left:22px}nav li{break-inside:avoid;padding:2px 0}nav li::marker{color:var(--muted);font-weight:600}
@@ -104,22 +114,22 @@ footer{color:var(--muted);font-size:12.5px;text-align:center;margin-top:8px}
 
 <header class="hero" id="top">
 <p class="eyebrow">How-to guide &middot; App Control for Business (WDAC) &middot; Group Policy &middot; Windows 11 PAWs</p>
-<div class="tags"><span class="tag">&#128737; Microsoft Windows PAW STIG</span><span class="tag">V-243450 &middot; WPAW-00-001050</span><span class="tag">V-243451 &middot; WPAW-00-001060</span><span class="tag">CAT II</span><span class="tag">OCT_2026/GPO scripts 0&ndash;6</span></div>
-<h1>Deploy App Control with two GPOs: Audit first, then Enforce</h1>
-<p class="lead">This guide takes you from an approved App Control base policy to an <b>Enforce GPO that is linked and enabled</b> on your PAW OU. It uses the scripts in <code>OCT_2026/GPO/scripts</code> (steps 0 to 6). Each step tells you what to run, what it does, what you should see when it finishes, and what to do if you see something else. When you finish, the PAWs enforce App Control in both kernel and user mode, and both App Control checks of the <b>Microsoft Windows PAW STIG</b> are <b>Not a Finding</b>.</p>
+<div class="tags"><span class="tag">&#128737; Microsoft Windows PAW STIG</span><span class="tag">V-243450 &middot; WPAW-00-001050</span><span class="tag">V-243451 &middot; WPAW-00-001060</span><span class="tag">CAT II</span><span class="tag">OCT_2026/GPO scripts 0&ndash;6 + 5_1</span></div>
+<h1>Deploy App Control with two GPOs: Audit, screen, then Enforce</h1>
+<p class="lead">This guide takes you from the shared policy kit (<code>Base-Audit.xml</code>) to an <b>Enforce GPO that is linked and enabled</b> on your PAW OU. The OU first runs the policy in <b>Audit</b>. Your reference PAW then <b>screens its own audit events</b> with step <code>5_1</code> and turns them into rules, round after round, until nothing is left to allow. Only then do you build and publish the <b>Enforce</b> package, which carries exactly the screened rules. Each step tells you what to run, what it does, what you should see, and what to do if you see something else. When you finish, the PAWs enforce App Control in kernel and user mode, and both App Control checks of the <b>Microsoft Windows PAW STIG</b> are <b>Not a Finding</b>.</p>
 <div class="cards">
 <div class="card"><p class="k">STIG</p><p class="v">Microsoft Windows PAW STIG</p><p class="d">Privileged Access Workstation, V3R3</p></div>
 <div class="card"><p class="k">Closes</p><p class="v">V-243450 &middot; V-243451</p><p class="d">STIG IDs WPAW-00-001050 &middot; WPAW-00-001060 (both CAT II)</p></div>
 <div class="card"><p class="k">End state</p><p class="v">Enforce GPO linked + enabled</p><p class="d">Audit GPO linked, link disabled. Win32_DeviceGuard 2 / 2</p></div>
-<div class="card"><p class="k">You run everything on</p><p class="v">One reference device</p><p class="d">A domain-joined Windows 11 PAW with RSAT, elevated PowerShell</p></div>
+<div class="card"><p class="k">You run everything on</p><p class="v">One reference PAW</p><p class="d">In the target OU, same image as the PAWs, RSAT, elevated PowerShell</p></div>
 </div>
 </header>
 <div class="journey">
-<a class="node p-prep" href="#prereq"><span class="n">1</span><b>Prepare</b><small>prereqs &middot; policy &middot; settings</small></a>
-<a class="node p-build" href="#s0"><span class="n">2</span><b>Pre-flight + build</b><small>steps 0 &middot; 1</small></a>
-<a class="node p-publish" href="#s2"><span class="n">3</span><b>Publish GPOs</b><small>steps 2 &middot; 4</small></a>
-<a class="node p-audit" href="#s3a"><span class="n">4</span><b>Audit</b><small>steps 3 &middot; 5 &middot; review</small></a>
-<a class="node p-enforce" href="#s3e"><span class="n">5</span><b>Enforce</b><small>steps 3 &middot; 5</small></a>
+<a class="node p-prep" href="#prereq"><span class="n">1</span><b>Prepare</b><small>prereqs &middot; kit &middot; settings</small></a>
+<a class="node p-build" href="#s0"><span class="n">2</span><b>Pre-flight</b><small>step 0</small></a>
+<a class="node p-audit" href="#audit-round"><span class="n">3</span><b>Audit round</b><small>1 &middot; 2 &middot; 4 &middot; 3 &middot; 5 <code>-Mode Audit</code></small></a>
+<a class="node p-screen" href="#s51"><span class="n">4</span><b>Screen</b><small>reboot &middot; use apps &middot; 5_1 &middot; repeat</small></a>
+<a class="node p-enforce" href="#enforce"><span class="n">5</span><b>Enforce</b><small>1 &middot; 2 &middot; 4 &middot; 3 &middot; 5 <code>-Mode Enforce</code></small></a>
 <a class="node p-verify" href="#reboot"><span class="n">6</span><b>Verify + sign off</b><small>reboot &middot; STIG &middot; checklist</small></a>
 </div>
 
@@ -127,17 +137,20 @@ footer{color:var(--muted);font-size:12.5px;text-align:center;margin-top:8px}
 <li><a href="#stig">The STIG requirements this satisfies</a></li>
 <li><a href="#how">How the solution works (read once)</a></li>
 <li><a href="#prereq">Prerequisites</a></li>
-<li><a href="#prep">Prepare the reference device</a></li>
+<li><a href="#prep">Prepare the reference PAW and the kit</a></li>
 <li><a href="#settings">Configure GPO-Settings.psd1</a></li>
 <li><a href="#s0">Step 0: Pre-flight</a></li>
-<li><a href="#s1">Step 1: Build the packages</a></li>
-<li><a href="#s2">Step 2: Create the GPOs</a></li>
-<li><a href="#s4a">Step 4: Validate the GPOs</a></li>
-<li><a href="#s3a">Step 3: Switch the OU to Audit</a></li>
-<li><a href="#s5a">Step 5: Validate the endpoints (Audit)</a></li>
-<li><a href="#audit">The audit period</a></li>
-<li><a href="#s3e">Step 3: Switch the OU to Enforce</a></li>
-<li><a href="#s5e">Step 5: Validate the endpoints (Enforce)</a></li>
+<li><a href="#s1a">Audit round: step 1, build the Audit package</a></li>
+<li><a href="#s2a">Audit round: step 2, publish the Audit GPO</a></li>
+<li><a href="#s4a">Audit round: step 4, validate the Audit GPO</a></li>
+<li><a href="#s3a">Audit round: step 3, switch the OU to Audit</a></li>
+<li><a href="#s5a">Audit round: step 5, validate the endpoints</a></li>
+<li><a href="#s51">Step 5_1: Screen the audit events</a></li>
+<li><a href="#rounds">More Audit rounds until CLEAN</a></li>
+<li><a href="#s1e">Enforce: step 1, build the Enforce package</a></li>
+<li><a href="#s2e">Enforce: steps 2 and 4, publish and validate</a></li>
+<li><a href="#s3e">Enforce: step 3, switch the OU to Enforce</a></li>
+<li><a href="#s5e">Enforce: step 5, validate with a known block</a></li>
 <li><a href="#reboot">Prove it survives a reboot + STIG check</a></li>
 <li><a href="#signoff">End-state sign-off checklist</a></li>
 <li><a href="#ops">Day-2 operations</a></li>
@@ -160,7 +173,7 @@ footer{color:var(--muted);font-size:12.5px;text-align:center;margin-top:8px}
     Format-List CodeIntegrityPolicyEnforcementStatus, UsermodeCodeIntegrityPolicyEnforcementStatus</code></pre>
 <div class="tw"><table><thead><tr><th>Stage of this guide</th><th>V-243450 (kernel)</th><th>V-243451 (user mode)</th></tr></thead><tbody>
 <tr><td>Before you start (no organization policy)</td><td>often already <b>2</b>: Windows' built-in driver policies enforce kernel mode</td><td>0 or 1: <span class="badge bad">finding</span></td></tr>
-<tr><td>After the Audit GPO (steps 3&ndash;5, Audit)</td><td>2 <span class="badge ok">Not a Finding</span></td><td>1 = Audit: <span class="badge warn">finding, expected during the audit period</span></td></tr>
+<tr><td>During the Audit rounds and the screening (steps 3&ndash;5_1, Audit)</td><td>1 or 2</td><td>1 = Audit: <span class="badge warn">finding, expected while you screen</span></td></tr>
 <tr><td><b>After the Enforce GPO (end state)</b></td><td><b>2</b> <span class="badge ok">Not a Finding</span></td><td><b>2</b> <span class="badge ok">Not a Finding</span></td></tr>
 </tbody></table></div>
 <p class="sub">Step 5 prints this STIG check for every endpoint it validates. The value is only meaningful from an <b>elevated</b> session.</p>
@@ -168,91 +181,113 @@ footer{color:var(--muted);font-size:12.5px;text-align:center;margin-top:8px}
 
 <!-- ============================================================ HOW -->
 <section id="how" class="p-prep"><h2><span class="chip">2</span>How the solution works (read this once)</h2>
+<figure class="dia"><a class="img" href="../images/WDAC-GPO-Architecture.svg"><img src="../images/WDAC-GPO-Architecture.png" loading="lazy" width="1600" height="1826" onerror="this.parentNode.parentNode.classList.add('missing')" alt="WDAC multi-policy GPO deployment: the reference PAW builds one package at a time from the shared policy kit and publishes it to the Audit or the Enforce GPO in SYSVOL; both GPOs are linked to the target OU with exactly one link enabled; Windows 11 endpoints run Deploy-WDACPolicy.ps1 as SYSTEM from the startup script and a scheduled task, verify the SHA-256 hash, raise the CodeIntegrity log and deploy the {GUID}.cip with CiTool only when the version is higher; in Audit the reference PAW screens its 3076 events with 5_1 until clean, and only then is the Enforce package built from the same rules"></a>
+<div class="miss">The architecture diagram is <code>OCT_2026/GPO/images/WDAC-GPO-Architecture.png</code> in the repository. Open this page from a clone of the repository to see it here.</div>
+<figcaption>Architecture. Click the picture for the SVG. Source: <code>images/WDAC-GPO-Architecture.svg</code>.</figcaption></figure>
+<p class="flowlbl p-audit">Audit, then screen (repeat until CLEAN)</p>
 <div class="flow">
-<div class="box p-prep"><b>Reference device</b>Your approved policy <code>Base-Enforce.xml</code> + <code>PolicyGuid.txt</code></div><div class="arr">&rarr;</div>
-<div class="box p-build"><b>Step 1: build</b>Two compiled packages from the same XML: <b>Audit vN</b> and <b>Enforce vN+1</b></div><div class="arr">&rarr;</div>
-<div class="box p-publish"><b>Step 2: two GPOs</b>Packages copied to each GPO's SYSVOL folder; both linked to the OU, <b>links disabled</b></div><div class="arr">&rarr;</div>
-<div class="box p-audit"><b>Step 3: one link on</b>Audit first, then Enforce. Never both.</div><div class="arr">&rarr;</div>
-<div class="box p-verify"><b>Endpoints</b>A startup script + scheduled task (SYSTEM) deploy the <code>{GUID}.cip</code> with <code>CiTool</code></div>
+<div class="box p-prep"><b>The kit</b><code>Base-Audit.xml</code> + <code>PolicyGuid.txt</code>, the same in every enclave</div><div class="arr">&rarr;</div>
+<div class="box p-audit"><b>1 &middot; 2 &middot; 4 &middot; 3 Audit</b>One Audit package, published to the <b>Audit GPO</b>; Audit link on</div><div class="arr">&rarr;</div>
+<div class="box p-verify"><b>Endpoints</b>Deploy the <code>{GUID}.cip</code> with <code>CiTool</code>; log Event 3076, block nothing</div><div class="arr">&rarr;</div>
+<div class="box p-screen"><b>5_1 on the reference PAW</b>Reboot, use every app, screen the 3076s: <b>RULES BUILT</b> (next Audit round) or <b>CLEAN</b></div>
+</div>
+<p class="flowlbl p-enforce">Then Enforce</p>
+<div class="flow">
+<div class="box p-screen"><b>CLEAN</b><code>5_1</code> writes <code>Base-Enforce.xml</code>: the screened Audit rules, Audit Mode OFF</div><div class="arr">&rarr;</div>
+<div class="box p-enforce"><b>1 &middot; 2 &middot; 4 &middot; 3 Enforce</b>One Enforce package, published to the <b>Enforce GPO</b>; link switch</div><div class="arr">&rarr;</div>
+<div class="box p-verify"><b>Endpoints</b>Replace Audit with the higher Enforce version <b>in place, no reboot</b>; files not allowed are blocked (3077)</div>
 </div>
 <div class="tw"><table><thead><tr><th>Design rule</th><th>Why it matters to you</th></tr></thead><tbody>
-<tr><td>Both packages carry the <b>same policy GUID</b></td><td>Enforce <b>replaces</b> Audit in place. There's never a second base policy.</td></tr>
-<tr><td><b>Enforce version = Audit version + 1</b></td><td>Switching Audit &rarr; Enforce is just a link switch. <b>No reboot needed.</b></td></tr>
-<tr><td>Endpoints <b>never downgrade</b></td><td>Going back from Enforce to Audit needs a <i>new</i>, higher-versioned pair (<a href="#ops">Day-2</a>). Flipping the link back alone does nothing.</td></tr>
+<tr><td><b>One kit, one policy GUID</b> in every enclave</td><td>Every enclave starts from the same <code>Base-Audit.xml</code> and GUID <code>{352CC1A2-5D94-4B47-890E-122AB8C73BAF}</code>. Each enclave screens its own events and builds its own <code>Base-Enforce.xml</code>. No supplemental policy, no signing step.</td></tr>
+<tr><td>Each run of step 1 builds <b>one</b> package of <b>one</b> mode</td><td><code>-Mode Audit</code> or <code>-Mode Enforce</code>. The Enforce package only exists after a CLEAN screening.</td></tr>
+<tr><td>The Enforce rules <b>are</b> the screened Audit rules</td><td>Step 1 compares them by content with the published Audit package. Without a CLEAN screening of that Audit version it stops at a yellow Y/N prompt.</td></tr>
+<tr><td>Both GPOs carry the <b>same policy GUID</b></td><td>Enforce <b>replaces</b> Audit in place; there's never a second base policy. Step 2 refuses to publish into a GPO that carries another GUID.</td></tr>
+<tr><td><b>Enforce version &gt; published Audit version</b></td><td>Audit &rarr; Enforce is a link switch, <b>no reboot</b>. Steps 1, 2 and 3 refuse an Enforce package that isn't higher.</td></tr>
+<tr><td>Endpoints <b>never downgrade</b></td><td>Going back from Enforce to Audit needs a <i>new</i>, higher Audit package (<a href="#ops">Day-2</a>). Flipping the link back alone does nothing.</td></tr>
 <tr><td>Only <b>one link enabled</b> at a time</td><td>Step 3 disables before it enables; step 4 fails if both are on.</td></tr>
 <tr><td>Disabling or deleting a GPO <b>never removes</b> the policy from devices</td><td>Removal is an explicit step (<a href="#rollback">step 6</a>).</td></tr>
-<tr><td>Versions are date-based: <code>YYYY.MM.DD.N</code></td><td>Step 1 always picks a version above every version it knows, including what's already published in both GPOs, so endpoints always accept it.</td></tr>
+<tr><td>Each build keeps the <b>options of its source exactly</b></td><td>Only option 3 <code>Enabled:Audit Mode</code> is switched. Every other option, <b>option 18 included</b>, stays as the kit has it; the gates in steps 1 and 5_1 fail on any other difference.</td></tr>
+<tr><td>Versions are date-based: <code>YYYY.MM.DD.N</code></td><td>Step 1 picks a version above every version it knows for the GUID: the source XML, this PAW's active policy, earlier packages and both published GPOs. Endpoints always accept it.</td></tr>
+<tr><td>The CodeIntegrity log is raised to <code>CILogSizeMB</code> (500 MB)</td><td>The endpoint script raises it with the first package and never lowers it, so a boot's worth of 3076 events survives until <code>5_1</code> reads them.</td></tr>
 <tr><td>Delivered by a <b>script inside the GPO</b>, not the built-in "Deploy App Control" setting</td><td>That built-in setting only supports the legacy single-policy format (<code>SiPolicy.p7b</code>). Multiple-policy <code>{GUID}.cip</code> files need <code>CiTool</code>, which runs as SYSTEM from the GPO.</td></tr>
 </tbody></table></div>
-<div class="note warn"><b class="t">Keep the target computers out of any legacy "Deploy App Control for Business" GPO.</b>A legacy single policy and this multiple-policy base policy would both be active and would <b>intersect</b>: a file would need to pass both.</div>
+<div class="note warn"><b class="t">Keep the target computers out of any legacy "Deploy App Control for Business" GPO, and away from any other custom base policy.</b>Two active base policies <b>intersect</b>: a file would need to pass both. Step 0 and the endpoint script (Event 2002) report another base policy.</div>
 <p><b>Order of the steps</b> (the numbers are the script names; 4 runs before 3 on purpose):</p>
-<pre><code>0 pre-flight &rarr; 1 build &rarr; 2 create GPOs &rarr; 4 validate GPOs &rarr; 3 Audit &rarr; 5 validate endpoints
-   &rarr; audit period (fix gaps: 1 &rarr; 2 &rarr; 4) &rarr; 3 Enforce &rarr; 5 validate endpoints &rarr; reboot &rarr; 5 again</code></pre>
+<pre><code>0 pre-flight
+Audit round   1 -Mode Audit -&gt; 2 -Mode Audit -&gt; 4 -Mode Audit -&gt; 3 -Mode Audit -&gt; 5
+Screen        reboot the reference PAW, use every application -&gt; 5_1
+                RULES BUILT -&gt; next Audit round (1, 2, 4 -Mode Audit) -&gt; reboot, use every app -&gt; 5_1 again
+                CLEAN       -&gt; Base-Enforce.xml is written
+Enforce       1 -Mode Enforce -&gt; 2 -Mode Enforce -&gt; 4 -&gt; 3 -Mode Enforce -&gt; 5 -&gt; reboot -&gt; 5 again</code></pre>
 </section>
 
 <!-- ============================================================ PREREQ -->
 <section id="prereq" class="p-prep"><h2><span class="chip">3</span>Prerequisites</h2>
 <div class="tw"><table><thead><tr><th>Where</th><th>Requirement</th><th>How to check</th></tr></thead><tbody>
-<tr><td><b>Reference device</b></td><td>A domain-joined <b>Windows 11 Enterprise 22H2 or later</b> PAW, ideally <b>in the target OU</b>, from the same image as the PAWs. RSAT <b>Group Policy</b> + <b>Active Directory</b> tools. The <b>ConfigCI</b> module is built in.</td><td><code>Get-Module -ListAvailable GroupPolicy, ActiveDirectory, ConfigCI</code></td></tr>
+<tr><td><b>Reference PAW</b></td><td>A domain-joined <b>Windows 11 Enterprise 22H2 or later</b> PAW <b>in the target OU</b>, from the same image as the PAWs. RSAT <b>Group Policy</b> + <b>Active Directory</b> tools; the <b>ConfigCI</b> module is built in. It builds and publishes the packages, and it is the device whose audit events <code>5_1</code> screens, so it must run the published Audit package like every other PAW.</td><td><code>Get-Module -ListAvailable GroupPolicy, ActiveDirectory, ConfigCI</code></td></tr>
 <tr><td><b>Your account</b></td><td><b>Domain Admins</b>, or <b>Group Policy Creator Owners</b> plus <i>Link GPOs</i> on the target OU</td><td><code>whoami /groups</code></td></tr>
 <tr><td><b>Endpoints (PAWs)</b></td><td>Windows 11 Enterprise <b>22H2+</b> (needs <code>CiTool.exe</code>), domain-joined, <b>in the target OU</b>. SYSVOL read access is the default. WinRM is needed only if you validate them remotely.</td><td><code>Test-Path $env:SystemRoot\System32\CiTool.exe</code></td></tr>
 <tr><td><b>Scope</b></td><td>Windows <b>client</b> editions only. The endpoint script <b>skips servers and domain controllers</b>.</td><td>Keep servers out of the OU</td></tr>
-<tr><td><b>The policy</b></td><td>An approved, <b>enforced</b> base policy XML (<code>Base-Enforce.xml</code>) and its GUID in <code>PolicyGuid.txt</code>. See <a href="#prep">section 4</a>.</td><td>Checked in section 4 and by step 0</td></tr>
-<tr><td><b>Software installs</b> (recommended)</td><td>Under Enforce, only allowed code runs, <i>including installer helper DLLs</i>. Designate <b>MECM as the managed installer</b> (<code>CCMSetup.exe MANAGEDINSTALLER=1</code>), and make sure the policy has option 13 <code>Enabled:Managed Installer</code>.</td><td><code>(Get-AppLockerPolicy -Effective -Xml) -match 'Type="ManagedInstaller"'</code></td></tr>
+<tr><td><b>The policy kit</b></td><td><code>OCT_2026/GPO/policy/</code>: <code>Base-Audit.xml</code>, <code>PolicyGuid.txt</code>, <code>SHA256SUMS.txt</code>. See <a href="#prep">section 4</a>.</td><td>Checked in section 4 and by steps 0 and 1</td></tr>
+<tr><td><b>Software installs</b> (recommended)</td><td>Under Enforce, only allowed code runs, <i>including installer helper DLLs</i>. Designate <b>MECM as the managed installer</b> (<code>CCMSetup.exe MANAGEDINSTALLER=1</code>); the kit has option 13 <code>Enabled:Managed Installer</code> ON. The GPOs don't configure AppLocker.</td><td><code>(Get-AppLockerPolicy -Effective -Xml) -match 'Type="ManagedInstaller"'</code></td></tr>
 </tbody></table></div>
 <p>Install RSAT if it's missing (elevated):</p>
 <pre><code>dism.exe /Online /Add-Capability /CapabilityName:Rsat.GroupPolicy.Management.Tools~~~~0.0.1.0 /CapabilityName:Rsat.ActiveDirectory.DS-LDS.Tools~~~~0.0.1.0</code></pre>
 </section>
 
 <!-- ============================================================ PREP -->
-<section id="prep" class="p-prep"><h2><span class="chip">4</span>Prepare the reference device</h2>
+<section id="prep" class="p-prep"><h2><span class="chip">4</span>Prepare the reference PAW and the kit</h2>
 <h3>4.1 Folder layout</h3>
 <pre><code>C:\WDAC\
-  Source\            Base-Enforce.xml   PolicyGuid.txt   (Base-Audit.xml optional, for reference)
+  Source\            the kit: Base-Audit.xml   PolicyGuid.txt   SHA256SUMS.txt
+                     written later by 5_1: Base-Audit-Merged.xml (RULES BUILT)   Base-Enforce.xml (CLEAN)
   GPO\
-    scripts\         the OCT_2026\GPO\scripts files (0_ ... 6_, Deploy-WDACPolicy.ps1, GPO-Settings.psd1, helpers)
-    Packages\        created by step 1 (one time-stamped folder per build)
-    Logs\            created by every step: transcript (.log) + PASS/WARN/FAIL table (.csv)</code></pre>
-<h3>4.2 Copy the scripts, unblock them, allow them for this session</h3>
+    scripts\         the OCT_2026\GPO\scripts files (0_ ... 6_, 5_1_, Deploy-WDACPolicy.ps1, GPO-Settings.psd1, helpers)
+    Packages\        written by step 1 (one time-stamped folder per build; latest-Audit.txt, latest-Enforce.txt)
+    Harvest\         written by 5_1 (one time-stamped folder per screening; latest.json)
+    Logs\            written by every step: transcript (.log) + PASS/WARN/FAIL table (.csv)</code></pre>
+<h3>4.2 Copy the scripts and the kit, unblock them, allow them for this session</h3>
 <pre><code># elevated PowerShell (Windows PowerShell 5.1 or PowerShell 7)
 New-Item -ItemType Directory -Force C:\WDAC\Source, C:\WDAC\GPO\scripts | Out-Null
 Copy-Item '&lt;path to repo&gt;\OCT_2026\GPO\scripts\*' C:\WDAC\GPO\scripts\ -Recurse -Force
+Copy-Item '&lt;path to repo&gt;\OCT_2026\GPO\policy\*' C:\WDAC\Source\ -Force
 Get-ChildItem C:\WDAC -Recurse | Unblock-File
 Set-ExecutionPolicy -Scope Process Bypass -Force     # this window only
 Set-Location C:\WDAC\GPO\scripts</code></pre>
 <p class="sub">If PowerShell says <i>"running scripts is disabled on this system"</i>, you skipped the <code>Set-ExecutionPolicy -Scope Process</code> line. Run it in every new window.</p>
-<h3>4.3 Put the policy in place and check it</h3>
-<p>Copy your approved policy to <code>C:\WDAC\Source\Base-Enforce.xml</code>. The build in step 1 makes <b>both</b> packages from this one file: the Audit package is the same rules with Audit Mode switched on.</p>
-<pre><code>$x = [xml](Get-Content C:\WDAC\Source\Base-Enforce.xml -Raw); $o = @($x.SiPolicy.Rules.Rule.Option)
+<h3>4.3 Check the kit</h3>
+<p>Every enclave must start from the same <code>Base-Audit.xml</code>. Check the hashes, then look inside:</p>
+<pre><code>Get-Content C:\WDAC\Source\SHA256SUMS.txt | ForEach-Object {
+    $Hash, $File = $_ -split '\s+', 2
+    '{0}  {1}' -f $(if ((Get-FileHash -LiteralPath "C:\WDAC\Source\$File").Hash -eq $Hash) { 'OK  ' } else { 'FAIL' }), $File
+}
+$x = New-Object System.Xml.XmlDocument; $x.Load('C:\WDAC\Source\Base-Audit.xml'); $o = @($x.SiPolicy.Rules.Rule.Option)
 [pscustomobject]@{
   PolicyID = $x.SiPolicy.PolicyID; BasePolicyID = $x.SiPolicy.BasePolicyID; Type = $x.SiPolicy.PolicyType; Version = $x.SiPolicy.VersionEx
-  UMCI = ($o -contains 'Enabled:UMCI'); AuditMode = ($o -contains 'Enabled:Audit Mode'); ManagedInstaller = ($o -contains 'Enabled:Managed Installer') } | Format-List
+  UMCI = ($o -contains 'Enabled:UMCI'); AuditMode = ($o -contains 'Enabled:Audit Mode'); ManagedInstaller = ($o -contains 'Enabled:Managed Installer')
+  Option18 = ($o -contains 'Disabled:Runtime FilePath Rule Protection') } | Format-List
 Get-Content C:\WDAC\Source\PolicyGuid.txt</code></pre>
 <span class="lbl">You should see</span>
 <ul>
-<li><code>PolicyID</code> = <code>BasePolicyID</code> = the GUID in <code>PolicyGuid.txt</code> (with braces), and <code>Type</code> = <code>Base Policy</code></li>
+<li><code>OK</code> for <code>Base-Audit.xml</code> and <code>PolicyGuid.txt</code></li>
+<li><code>PolicyID</code> = <code>BasePolicyID</code> = <code>{352CC1A2-5D94-4B47-890E-122AB8C73BAF}</code> = <code>PolicyGuid.txt</code>, and <code>Type</code> = <code>Base Policy</code></li>
 <li><code>UMCI = True</code>: <b>required for V-243451</b>. Without option 0 <code>Enabled:UMCI</code>, user mode is never checked.</li>
-<li><code>AuditMode = False</code>: the source must be the <b>enforced</b> policy.</li>
-<li><code>ManagedInstaller = True</code>: recommended (MECM installs).</li>
+<li><code>AuditMode = True</code>: the kit is the <b>Audit</b> starting point. You never edit it to Enforce; <code>5_1</code> writes <code>Base-Enforce.xml</code> after a CLEAN screening.</li>
+<li><code>ManagedInstaller = True</code> and <code>Option18 = True</code> (see the warning below)</li>
 </ul>
-<span class="lbl">If not</span>
-<pre><code># PolicyGuid.txt missing: create it from the XML
-([xml](Get-Content C:\WDAC\Source\Base-Enforce.xml -Raw)).SiPolicy.PolicyID | Set-Content C:\WDAC\Source\PolicyGuid.txt -NoNewline
-# You only have an audit-mode XML (e.g. Base-Audit.xml): make the enforced copy
-Copy-Item C:\WDAC\Source\Base-Audit.xml C:\WDAC\Source\Base-Enforce.xml
-Set-RuleOption -FilePath C:\WDAC\Source\Base-Enforce.xml -Option 3 -Delete</code></pre>
-<div class="note"><b class="t">Updating policies you already deployed?</b>Keep the <b>same PolicyID</b>. Endpoints replace a policy in place only when the GUID matches, and steps 0 and 1 refuse an XML whose GUID differs from <code>PolicyGuid.txt</code>.</div>
-<div class="note warn"><b class="t">FilePath rules must point to admin-only folders.</b>Windows ignores a FilePath rule if standard users can write to its folder (runtime FilePath rule protection). Never use paths under <code>C:\Users\&lt;name&gt;\</code>: step 1's portability gate refuses them. Steps 0 and 5 warn about rule folders that are missing or user-writable.</div>
+<div class="note"><b class="t">Keep the same PolicyID.</b>Endpoints replace a policy in place only when the GUID matches. Steps 0, 1 and 5_1 refuse an XML whose GUID differs from <code>PolicyGuid.txt</code>, and step 2 refuses a GPO that already carries another GUID (<a href="#ops">Day-2: move an OU to another GUID</a>).</div>
+<div class="note warn"><b class="t">Option 18 is ON in the kit, on purpose: every FilePath rule folder must be admin-only in the image.</b>With <code>Disabled:Runtime FilePath Rule Protection</code>, Windows honors a FilePath rule on <b>any</b> folder, also one that standard users can write to: anyone who can write a file there can run it, also under Enforce. Step 0 checks the folders on the reference PAW and step 5 on each PAW, and they <b>warn</b> per user-writable folder. Fix the folder ACL in the image (Administrators and SYSTEM full control, Users read and execute), or allow those files by publisher or hash and drop the rule. Never use paths under <code>C:\Users\&lt;name&gt;\</code>: the portability gate in steps 0, 1 and 5_1 refuses them.</div>
 </section>
 
 <!-- ============================================================ SETTINGS -->
 <section id="settings" class="p-prep"><h2><span class="chip">5</span>Configure <code>GPO-Settings.psd1</code></h2>
-<p>Edit <code>C:\WDAC\GPO\scripts\GPO-Settings.psd1</code> once. Every script reads it; a command-line parameter with the same name overrides it.</p>
+<p>Edit <code>C:\WDAC\GPO\scripts\GPO-Settings.psd1</code> once per enclave. Every script reads it; a command-line parameter with the same name overrides it. Left empty, the OU and the GPO names come from the OU of the computer you run the scripts on, so on a reference PAW in the target OU nothing needs editing.</p>
 <div class="tw"><table><thead><tr><th>Setting</th><th>Default</th><th>Meaning</th><th>Recommendation</th></tr></thead><tbody>
-<tr><td><code>TargetOU</code></td><td><code>''</code></td><td>Distinguished name of the PAW OU. Empty = the OU of the computer running the scripts.</td><td>Set it explicitly if the reference device is <b>not</b> in the target OU.</td></tr>
-<tr><td><code>AuditGpoName</code> / <code>EnforceGpoName</code></td><td><code>''</code></td><td>Empty = <code>&lt;OU name&gt; - AppControl Audit</code> / <code>&lt;OU name&gt; - AppControl Enforce</code></td><td>Set fixed names to update the same GPOs every time (or to reuse GPOs you already have).</td></tr>
+<tr><td><code>TargetOU</code></td><td><code>''</code></td><td>Distinguished name of the PAW OU. Empty = the OU of the computer running the scripts. It must be an OU of this domain.</td><td>Set it if the reference PAW is <b>not</b> in the target OU.</td></tr>
+<tr><td><code>AuditGpoName</code> / <code>EnforceGpoName</code></td><td><code>''</code></td><td>Empty = <code>&lt;OU name&gt; - AppControl Audit</code> / <code>&lt;OU name&gt; - AppControl Enforce</code>. The two names must differ.</td><td>Set fixed names to update the same GPOs every time (or to reuse GPOs you already have).</td></tr>
 <tr><td><code>PolicyNamePrefix</code></td><td><code>PAW-WDAC-GPO</code></td><td>Friendly name in the packages, e.g. <code>PAW-WDAC-GPO-Enforce</code> in CiTool and Event 3099</td><td>Keep it</td></tr>
-<tr><td><code>TaskIntervalHours</code></td><td><code>4</code></td><td>The endpoint task re-runs every N hours (and ~1 minute after GP creates it)</td><td>Keep it</td></tr>
+<tr><td><code>TaskIntervalHours</code></td><td><code>4</code></td><td>The endpoint task re-runs every N hours (and about 1 minute after Group Policy creates it)</td><td>Keep it</td></tr>
+<tr><td><code>CILogSizeMB</code></td><td><code>500</code></td><td>Minimum size of the <code>Microsoft-Windows-CodeIntegrity/Operational</code> log (20&ndash;10240). The endpoint script raises the log to it and never lowers it.</td><td>Keep it, or raise it if <code>5_1</code> warns that the log wrapped</td></tr>
 <tr><td><code>WdacRoot</code> / <code>GpoRoot</code></td><td><code>C:\WDAC</code> / <code>C:\WDAC\GPO</code></td><td>Working folders (section 4.1)</td><td>Keep them</td></tr>
 </tbody></table></div>
 <pre><code>@{
@@ -261,252 +296,404 @@ Set-RuleOption -FilePath C:\WDAC\Source\Base-Enforce.xml -Option 3 -Delete</code
     EnforceGpoName    = 'PAW Workstations - AppControl Enforce'
     PolicyNamePrefix  = 'PAW-WDAC-GPO'
     TaskIntervalHours = 4
+    CILogSizeMB       = 500
     WdacRoot          = 'C:\WDAC'
     GpoRoot           = 'C:\WDAC\GPO'
 }</code></pre>
-<div class="note warn"><b class="t">Use the same settings for every step, every time.</b>GPO names follow the OU unless you set them. Running a later step from another OU, or after renaming the OU, looks for differently named GPOs, and step 2 would create a second pair.</div>
-<div class="note"><b class="t">Yes/No prompts.</b>Steps 2, 3 and 6 print in <span style="color:var(--warn)"><b>yellow</b></span> what they are about to change and ask <code>Continue? [Y/N]</code>. In a non-interactive session (remote, automation) they stop safely unless you add <code>-NoConfirm</code>.</div>
+<div class="note warn"><b class="t">Use the same settings for every step, every time.</b>GPO names follow the OU unless you set them. Running a later step from another OU, or after renaming the OU, looks for differently named GPOs, and step 2 would create a new one.</div>
+<div class="note"><b class="t">Yes/No prompts.</b>Steps 2, 3, 5_1 and 6 print in <span style="color:var(--warn)"><b>yellow</b></span> what they are about to change and ask <code>Continue? [Y/N]</code>. Step 1 asks too, before it builds an Enforce package without a CLEAN screening. <b>N</b>, or no valid answer after three tries, stops with nothing changed. In a non-interactive session (remote, automation) they stop safely unless you add <code>-NoConfirm</code>.</div>
 </section>
 
 <!-- ============================================================ STEP 0 -->
-<div class="step p-build" id="s0"><div class="sh"><div class="num">0</div><div><span class="ph">Pre-flight + build &middot; step 0</span><h2>Pre-flight: prove everything is ready</h2></div><div class="where">reference device &middot; read-only</div></div><div class="sb">
+<div class="step p-build" id="s0"><div class="sh"><div class="num">0</div><div><span class="ph">Pre-flight &middot; step 0</span><h2>Pre-flight: prove everything is ready</h2></div><div class="where">reference PAW &middot; read-only</div></div><div class="sb">
 <span class="lbl">Run</span>
 <pre><code>.\0_GPO_pre-flight.ps1</code></pre>
 <span class="lbl">What it does</span>
-<p>It changes nothing. It checks the session (elevated), domain membership, the GroupPolicy / ActiveDirectory / ConfigCI modules, your GPO rights, and the domain, PDC emulator and <b>SYSVOL on every DC</b>. It also checks the target OU (it must be an OU of <i>this</i> domain) and lists every computer in it. Then it verifies the policy: GUID = <code>PolicyGuid.txt</code>, base policy, <b>Audit Mode OFF</b>, Managed Installer, and no user-profile path rules. Finally it checks each FilePath rule folder on this device, the device's own active policy, <code>CiTool.exe</code>, and the version pair step 1 will build.</p>
+<p>It changes nothing. It checks the session (elevated), domain membership, the GroupPolicy / ActiveDirectory / ConfigCI modules, your GPO rights, the domain, the PDC emulator and <b>SYSVOL on every DC</b>. It checks the target OU (it must be an OU of <i>this</i> domain) and lists every computer in it. It checks the kit: GUID = <code>PolicyGuid.txt</code>, base policy, Audit Mode, the <b>kit hash</b>, Managed Installer and portability. Then the FilePath rule folders on this PAW, the files <code>5_1</code> wrote and the last screening, the packages already published (version and GUID), the next version, this PAW's active policy, the STIG values, the CodeIntegrity log size and <code>CiTool.exe</code>.</p>
 <span class="lbl">You should see</span>
 <pre class="out"><code>Status Check                                       Detail
-OK     Session                                     Elevated as SKYNET\lorenzo on WIN11-PAW-WDAC (PowerShell 5.1...)
-OK     Domain membership                           skynet-home.local
+OK     Session                                     Elevated as EXAMPLE\admin on PAW01 (PowerShell 7 Core)
+OK     Domain membership                           example.mil
 OK     Module GroupPolicy                          loaded
 OK     Module ActiveDirectory                      loaded
 OK     Module ConfigCI                             loaded
-OK     GPO rights                                  SKYNET\Domain Admins
-OK     SYSVOL on DC25-1.skynet-home.local          \\DC25-1.skynet-home.local\SYSVOL\skynet-home.local\Policies reachable
-OK     Target OU                                   JMSC-WDAC-WRKSTNS - OU=JMSC-WDAC-WRKSTNS,DC=skynet-home,DC=local (from TargetOU in GPO-Settings.psd1)
-OK     GPO names                                   '... - AppControl Audit' / '... - AppControl Enforce' (from GPO-Settings.psd1)
-OK     OU member WIN11-PAW-WDAC                    Windows 11 Enterprise 10.0 (28000)
-OK     GPO '... - AppControl Audit'                does not exist yet - 2_GPO_create_gpos.ps1 will create it
-OK     Base-Enforce.xml                            Base policy {352CC1A2-...} v2026.11.22.0, Multiple Policy Format
-OK     Base-Enforce.xml mode                       Audit Mode OFF (enforced policy)
+OK     GPO rights                                  EXAMPLE\Domain Admins
+OK     SYSVOL on DC01.example.mil                  \\DC01.example.mil\SYSVOL\example.mil\Policies reachable
+OK     Target OU                                   PAW Workstations - OU=PAW Workstations,DC=example,DC=mil (from TargetOU in GPO-Settings.psd1)
+OK     GPO names                                   'PAW Workstations - AppControl Audit' / 'PAW Workstations - AppControl Enforce' (from GPO-Settings.psd1)
+OK     OU member PAW01                             Windows 11 Enterprise 10.0 (28000)
+OK     GPO 'PAW Workstations - AppControl Audit'   does not exist yet - 2_GPO_create_gpos.ps1 will create it
+OK     Base-Audit.xml                              Base policy {352CC1A2-5D94-4B47-890E-122AB8C73BAF} v2026.11.22.1, Multiple Policy Format
+OK     Base-Audit.xml mode                         Audit Mode ON
+OK     Kit baseline                                Base-Audit.xml matches the kit (SHA-256 3F47A6DD...)
 OK     Option 13 Managed Installer                 ON (MECM / Intune)
-OK     Base-Enforce.xml portability                no rule or rule text names a user profile (C:\Users\&lt;name&gt;)
+OK     Base-Audit.xml portability                  no rule or rule text names a user profile (C:\Users\&lt;name&gt;)
+WARN   This device FilePath folder                 C:\admin (1 rule(s), e.g. %OSDRIVE%\admin\*) is writable by NT AUTHORITY\Authenticated Users on C:\admin
+                                                   and option 18 (Disabled:Runtime FilePath Rule Protection) is in the policy, so the rule IS honored: ...
 WARN   This device FilePath folder                 C:\Program Files\SplunkUniversalForwarder (1 rule(s), ...) does not exist on this computer - the rule allows nothing here
-WARN   This device FilePath folder                 C:\admin (1 rule(s), e.g. %OSDRIVE%\admin\*) is writable by NT AUTHORITY\Authenticated Users on C:\admin ...
-OK     Next package versions                       Audit 2026.11.22.1 / Enforce 2026.11.22.2 - today 2026-11-22, counter 1
-WARN   Reference device active policy              The reference policy is not active on this device
+WARN   This device FilePath folders                3 of 9 rule folder(s) admin-only; 6 need attention (rows above) - option 18 present: FilePath rules are honored on any folder
+OK     Base-Audit-Merged.xml                       not there yet - 5_1_GPO_harvest_audit_events.ps1 writes it
+OK     Base-Enforce.xml                            not there yet - 5_1_GPO_harvest_audit_events.ps1 writes it
+OK     Last harvest                                none in C:\WDAC\GPO\Harvest
+OK     Published Audit package                     none yet
+OK     Published Enforce package                   none yet
+OK     Next package version                        2026.12.1.1 - today 2026-12-01, counter 1; highest known v2026.11.22.1 (source XML, this device's active policy, ...)
+WARN   CodeIntegrity log size                      100 MB, ... - below CILogSizeMB 500: the endpoint script raises it when the first package arrives ...
 OK     CiTool.exe / build                          build 28000
 
 GPO pre-flight: PASSED with 10 warning(s).</code></pre>
-<p class="sub">Example outputs in this guide are from a real lab run of these scripts, trimmed (&hellip;). Your names, versions, GUIDs and warning counts will differ.</p>
+<p class="sub">Example outputs in this guide are trimmed (&hellip;) and use example names (<code>example.mil</code>, <code>PAW01</code>). Your names, versions, counts and warnings will differ.</p>
 <span class="lbl">Success criteria</span>
 <ul><li><b><code>GPO pre-flight: PASSED</code></b> (warnings are allowed, FAIL is not).</li>
 <li>The <b>Target OU</b> and <b>GPO names</b> rows are what you expect. If the GPOs already exist, the rows say <b>"will UPDATE"</b>.</li>
-<li><b>Next package versions</b> shows the pair step 1 will build.</li></ul>
+<li><b>Kit baseline</b> matches, and the <b>Published</b> rows show <i>none yet</i> or packages of <b>the kit's GUID</b>.</li></ul>
 <span class="lbl">Common warnings (OK to continue)</span>
-<ul><li><i>FilePath folder … does not exist on this computer</i>: the app isn't installed on the reference device. The rule still works on PAWs where it is installed.</li>
-<li><i>FilePath folder … is writable by …</i>: Windows will ignore that rule on devices with the same image, so those files will be <b>blocked</b> under Enforce. Fix the folder ACL in the image, or allow those files by publisher or hash.</li>
-<li><i>Reference policy not active / STIG 2/1</i>: normal on a first deployment.</li></ul>
+<ul><li><i>FilePath folder &hellip; does not exist on this computer</i>: the app isn't installed on the reference PAW. The rule still works on PAWs where it is installed.</li>
+<li><i>FilePath folder &hellip; is writable by &hellip; option 18 &hellip; the rule IS honored</i>: an execution hole on every PAW of that image, also under Enforce. Fix the folder ACL in the image (section 4.3).</li>
+<li><i>CodeIntegrity log size below CILogSizeMB</i>, <i>Reference device active policy</i>, <i>STIG 2/1</i>: normal before the first package.</li></ul>
 <span class="lbl">If it fails</span>
-<ul><li><i>Reference policy files: Missing …</i>: put <code>Base-Enforce.xml</code> and <code>PolicyGuid.txt</code> in <code>C:\WDAC\Source</code> (section 4.3).</li>
-<li><i>Base-Enforce.xml mode: Audit Mode is ON</i>: the source must be the enforced XML (section 4.3).</li>
-<li><i>STOP: target OU … is not in domain … / is not an organizational unit</i>: fix <code>TargetOU</code>. A container such as <code>CN=Computers</code> can't have GPO links.</li>
-<li><i>Module … / install RSAT</i>: run the <code>dism</code> command in section 3.</li></ul>
+<ul><li><i>Published Audit/Enforce package &hellip; not PolicyGuid.txt</i>: the GPOs carry another policy. Step 2 would refuse to publish (two base policies would intersect). See <a href="#ops">Day-2: move an OU to another GUID</a>.</li>
+<li><i>Base-Audit.xml portability: user-profile rules</i>: run the <code>Remove-CIPolicyRule</code> command the row prints.</li>
+<li><i>STOP: target OU &hellip; is not in domain &hellip; / is not an organizational unit</i>: fix <code>TargetOU</code>. A container such as <code>CN=Computers</code> can't have GPO links.</li>
+<li><i>Module &hellip; / install RSAT</i>: run the <code>dism</code> command in section 3.</li></ul>
 </div></div>
 
-<!-- ============================================================ STEP 1 -->
-<div class="step p-build" id="s1"><div class="sh"><div class="num">1</div><div><span class="ph">Pre-flight + build &middot; step 1</span><h2>Build the Audit and Enforce packages</h2></div><div class="where">reference device &middot; local files only</div></div><div class="sb">
+<!-- ============================================================ AUDIT ROUND -->
+<div class="phase p-audit" id="audit-round"><b>Audit round</b><div class="bar"></div><span class="d">publish the Audit package; nothing is blocked</span></div>
+
+<!-- ============================================================ STEP 1 AUDIT -->
+<div class="step p-audit" id="s1a"><div class="sh"><div class="num">1</div><div><span class="ph">Audit round &middot; step 1</span><h2>Build the Audit package</h2></div><div class="where">reference PAW &middot; local files only</div></div><div class="sb">
 <span class="lbl">Run</span>
-<pre><code>.\1_GPO_build_packages.ps1</code></pre>
+<pre><code>.\1_GPO_build_packages.ps1 -Mode Audit</code></pre>
 <span class="lbl">What it does</span>
-<ol><li><b>Picks versions</b>: today's <code>YYYY.MM.DD.N</code> for Audit and <code>N+1</code> for Enforce, always above every version it knows.</li>
-<li><b>Builds two copies</b> of <code>Base-Enforce.xml</code>: <i>Audit</i> (option 3 Audit Mode added) and <i>Enforce</i> (option 3 removed). Each is stamped with name <code>&lt;prefix&gt;-Audit|Enforce</code>, ID <code>GPO-AUDIT|ENFORCE-&lt;version&gt;</code> and its version.</li>
-<li><b>Gate</b>, before anything compiles: same GUID, both base policies, options differ <b>only</b> by Audit Mode, and the rule sections (EKUs, FileRules, Signers, SigningScenarios, CiSigners) are <b>byte-identical</b>. It also runs the portability check.</li>
-<li><b>Compiles</b> each into <code>C:\WDAC\GPO\Packages\&lt;stamp&gt;\Audit|Enforce\{GUID}.cip</code>, with a <code>manifest.json</code> (versions, SHA-256, FilePath rules) and a copy of <code>Deploy-WDACPolicy.ps1</code>. The exact XML behind each package is kept in <code>Packages\&lt;stamp&gt;\xml\</code>.</li></ol>
+<ol><li><b>Picks the source</b>: <code>-AuditXml</code> if you give one; else <code>C:\WDAC\Source\Base-Audit-Merged.xml</code> if a screening on this PAW produced it (its SHA-256 is in a harvest record); else the kit's <code>Base-Audit.xml</code>. The first round always uses the kit.</li>
+<li><b>Picks the version</b>: today's <code>YYYY.MM.DD.N</code>, above every version it knows for the GUID.</li>
+<li><b>Stamps a copy</b>: option 3 Audit Mode set, name <code>&lt;prefix&gt;-Audit</code>, ID <code>GPO-AUDIT-&lt;version&gt;</code> (the label <code>5_1</code> uses to find this package's events), the version.</li>
+<li><b>Gate</b>, before anything compiles: same GUID as <code>PolicyGuid.txt</code>, a base policy, options differ from the source <b>only</b> by Audit Mode (option 18 stays), the rule sections (EKUs, FileRules, Signers, SigningScenarios, UpdatePolicySigners, CiSigners) are <b>byte-identical</b> to the source, and portability. When an Audit package is already published, a source that drops its rules is a WARN.</li>
+<li><b>Compiles</b> into <code>C:\WDAC\GPO\Packages\&lt;stamp&gt;\Audit\</code>: <code>{GUID}.cip</code>, <code>manifest.json</code> (version, SHA-256, FilePath rules, options, <code>CILogSizeMB</code>) and a copy of <code>Deploy-WDACPolicy.ps1</code>. <code>Packages\&lt;stamp&gt;\xml\</code> keeps the exact XML behind the <code>.cip</code>; <code>5_1</code> merges new rules into exactly that XML.</li></ol>
 <span class="lbl">You should see</span>
-<pre class="out"><code>OK     Version plan                      next pair 2026.11.23.3 / 2026.11.23.4 - today 2026-11-23 ...; highest known v2026.11.23.2
-OK     Audit GUID                        {352CC1A2-...} / base {352CC1A2-...} / Base Policy / v2026.11.23.3
-OK     Enforce GUID                      {352CC1A2-...} / base {352CC1A2-...} / Base Policy / v2026.11.23.4
-OK     Options differ only by Audit Mode only in Audit: Enabled:Audit Mode; only in Enforce: (none)
-OK     Identical &lt;FileRules&gt;             2576 child node(s)
-OK     Identical &lt;Signers&gt;               225 child node(s)
-OK     Identical &lt;CiSigners&gt;             7 child node(s)
-OK     Base-Enforce.xml portability      no rule or rule text names a user profile (C:\Users\&lt;name&gt;)
-OK     Audit package                     Base PAW-WDAC-GPO-Audit v2026.11.23.3 - {352CC1A2-...}.cip 323612 bytes SHA-256 B6DF35A9...
-OK     Enforce package                   Base PAW-WDAC-GPO-Enforce v2026.11.23.4 - {352CC1A2-...}.cip 323620 bytes SHA-256 A0D303BC...
-OK     Package folder                    C:\WDAC\GPO\Packages\20261123-004325 (recorded in C:\WDAC\GPO\Packages\latest.txt)
-Package build: PASSED.</code></pre>
+<pre class="out"><code>OK     Source                     Audit from C:\WDAC\Source\Base-Audit.xml (the kit baseline (no harvested rules yet)) - v2026.11.22.1, Audit Mode ON in the source
+OK     Kit baseline               Base-Audit.xml matches the kit (SHA-256 3F47A6DD...)
+OK     Published packages         Audit (none published); Enforce (none published)
+OK     Version                    Audit v2026.12.1.1 - today 2026-12-01, counter 1; highest known v2026.11.22.1 (...)
+OK     Audit GUID                 {352CC1A2-...} / base {352CC1A2-...} / Base Policy / v2026.12.1.1 - PolicyGuid.txt {352CC1A2-...}
+OK     Options                    Audit Mode ON; other options as in the source: Disabled:Runtime FilePath Rule Protection, Disabled:Script Enforcement, ...
+OK     FilePath rules             9 FilePath allow rule(s); option 18 (Disabled:Runtime FilePath Rule Protection) is in the policy: Windows honors them
+                                  on ANY folder, so every rule folder must be admin-only (...)
+OK     Identical &lt;FileRules&gt;      as in the source: 2582 child node(s)
+OK     Identical &lt;Signers&gt;        as in the source: 225 child node(s)
+OK     Rule counts                signers 225, allow 17, deny 2363, fileattrib 202
+OK     Audit package              Base PAW-WDAC-GPO-Audit v2026.12.1.1 - {352CC1A2-...}.cip 324324 bytes SHA-256 ...
+OK     Package folder             C:\WDAC\GPO\Packages\20261201-091502\Audit (recorded in C:\WDAC\GPO\Packages\latest-Audit.txt)
+Package build (Audit): PASSED.</code></pre>
 <span class="lbl">Success criteria</span>
-<ul><li><b><code>Package build: PASSED</code></b>, with Audit vN &lt; Enforce vN+1 and the same GUID on both.</li>
-<li><code>Packages\latest.txt</code> points to the new folder (step 2 uses it).</li></ul>
+<ul><li><b><code>Package build (Audit): PASSED</code></b>, with the kit's GUID and option 18 still in the options.</li>
+<li><code>Packages\latest-Audit.txt</code> points to the new folder (step 2 uses it).</li></ul>
 <span class="lbl">If it fails</span>
-<ul><li><i>Portability: user-profile rules</i>: remove the FilePath rule under <code>C:\Users\…</code>. The row prints the <code>Remove-CIPolicyRule</code> command.</li>
-<li><i>STOP: -AuditVersion … is not higher than …</i>: drop your explicit version and let the script choose.</li></ul>
+<ul><li><i>Portability: user-profile rules</i>: remove the FilePath rule under <code>C:\Users\&hellip;</code>; the row prints the <code>Remove-CIPolicyRule</code> command.</li>
+<li><i>STOP: -Version &hellip; is not higher than &hellip;</i>: drop your explicit version and let the script choose.</li>
+<li><i>WARN: Base-Audit-Merged.xml exists but no harvest record &hellip; produced it</i>: the file was copied or edited by hand, so it is not used. Pass it deliberately with <code>-AuditXml</code>, or run <code>5_1</code> again.</li></ul>
 </div></div>
 
-<!-- ============================================================ STEP 2 -->
-<div class="step p-publish" id="s2"><div class="sh"><div class="num">2</div><div><span class="ph">Publish &middot; step 2</span><h2>Create (or update) the Audit and Enforce GPOs</h2></div><div class="where">reference device &middot; changes AD + SYSVOL &middot; asks Y/N</div></div><div class="sb">
+<!-- ============================================================ STEP 2 AUDIT -->
+<div class="step p-audit" id="s2a"><div class="sh"><div class="num">2</div><div><span class="ph">Audit round &middot; step 2</span><h2>Publish the Audit package to the Audit GPO</h2></div><div class="where">reference PAW &middot; changes AD + SYSVOL &middot; asks Y/N</div></div><div class="sb">
 <span class="lbl">Run</span>
-<pre><code>.\2_GPO_create_gpos.ps1          # answer Y at the yellow prompt (or add -NoConfirm)</code></pre>
-<span class="lbl">What it does (for each of the two GPOs)</span>
+<pre><code>.\2_GPO_create_gpos.ps1 -Mode Audit          # answer Y at the yellow prompt (or add -NoConfirm)</code></pre>
+<span class="lbl">What it does</span>
+<p>It checks the package's manifest and every hash, refuses a GPO that carries <b>another policy GUID</b>, and shows the target OU, the GPO and whether its link is enabled before it asks Y/N. Then it <b>creates</b> the Audit GPO if missing and <b>updates</b> it otherwise. It only touches the GPO of the mode you name.</p>
 <div class="tw"><table><thead><tr><th>Item</th><th>What step 2 sets</th></tr></thead><tbody>
-<tr><td>GPO</td><td><b>Creates</b> it if missing, <b>updates</b> it otherwise. Updating in place is also how you publish a new policy later. Status <code>UserSettingsDisabled</code>.</td></tr>
+<tr><td>GPO</td><td>Created if missing, updated otherwise. Updating in place is how you publish every later round. Status <code>UserSettingsDisabled</code>.</td></tr>
 <tr><td>Registry</td><td><i>Always wait for the network at computer startup and logon</i> = Enabled, so the startup script has network access</td></tr>
 <tr><td>Payload</td><td><code>{GUID}.cip</code> + <code>manifest.json</code> + <code>Deploy-WDACPolicy.ps1</code> copied to <code>\\&lt;PDC&gt;\SYSVOL\&lt;domain&gt;\Policies\{GPO}\Machine\Scripts\Startup\WDAC\</code>, replacing any earlier payload</td></tr>
-<tr><td>Startup script</td><td><code>powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "\\&lt;domain&gt;\SysVol\…\Deploy-WDACPolicy.ps1" -Mode &lt;Audit|Enforce&gt; -NoConfirm</code></td></tr>
-<tr><td>Scheduled task (GPP)</td><td><code>WDAC-GPO-Deploy-&lt;Mode&gt;</code> runs as SYSTEM about 1 minute after creation and then every <code>TaskIntervalHours</code>. It is <b>removed automatically</b> when the GPO no longer applies.</td></tr>
+<tr><td>Startup script</td><td><code>powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "\\&lt;domain&gt;\SysVol\&hellip;\Deploy-WDACPolicy.ps1" -Mode Audit -NoConfirm</code></td></tr>
+<tr><td>Scheduled task (GPP)</td><td><code>WDAC-GPO-Deploy-Audit</code> runs as SYSTEM about 1 minute after creation and then every <code>TaskIntervalHours</code>. It is <b>removed automatically</b> when the GPO no longer applies.</td></tr>
 <tr><td>Versions</td><td>Client-side extensions registered; the computer version is raised in AD and <code>GPT.INI</code> so clients pick up the change</td></tr>
-<tr><td>Link</td><td>Linked to the target OU <b>disabled</b>. An existing link is left exactly as it is.</td></tr>
+<tr><td>Link</td><td>Linked to the target OU <b>disabled</b> the first time. An existing link is left exactly as it is.</td></tr>
 </tbody></table></div>
 <span class="lbl">You should see</span>
-<pre class="out"><code>WARNING: this changes App Control - publish Audit v2026.11.23.3 / Enforce v2026.11.23.4 to '... - AppControl Audit' and '... - AppControl Enforce'
-  No WDAC link is enabled: nothing reaches a device until 3_GPO_set_mode.ps1 enables one.
+<pre class="out"><code>WARNING: this changes App Control - publish Audit v2026.12.1.1 to 'PAW Workstations - AppControl Audit'
+  Target OU: OU=PAW Workstations,DC=example,DC=mil - from TargetOU in GPO-Settings.psd1 (a link that does not exist yet is created DISABLED)
+  GPO names: ... - only 'PAW Workstations - AppControl Audit' is created or updated
+  The 'PAW Workstations - AppControl Audit' link is not enabled: nothing reaches a device until 3_GPO_set_mode.ps1 -Mode Audit.
 Continue? [Y/N]: Y
   Confirmed.
-OK     Audit GPO              created '... - AppControl Audit' {5d692c79-...}
-OK     Audit SYSVOL           \\DC25-1...\Policies\{5D692C79-...}\Machine\Scripts\Startup\WDAC &lt;- Deploy-WDACPolicy.ps1, manifest.json, {352CC1A2-...}.cip
+OK     Audit GPO              created 'PAW Workstations - AppControl Audit' {9a0d525c-...}
+OK     Audit SYSVOL           \\DC01.example.mil\SYSVOL\example.mil\Policies\{9A0D525C-...}\Machine\Scripts\Startup\WDAC &lt;- ...
+OK     Audit startup script   powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "...\Deploy-WDACPolicy.ps1" -Mode Audit -NoConfirm
 OK     Audit scheduled task   WDAC-GPO-Deploy-Audit - SYSTEM, at creation (+1 min) and every 4 h, removed when no longer applied
-OK     Audit link             linked to OU=... (DISABLED)
-OK     Enforce GPO            created '... - AppControl Enforce' {59bd4244-...}
-OK     Enforce link           linked to OU=... (DISABLED)
-OK     Version order          Audit v2026.11.23.3 &lt; Enforce v2026.11.23.4
+OK     Audit link             linked to OU=PAW Workstations,DC=example,DC=mil (DISABLED)
+OK     Version order          no Enforce package is published yet
 GPO create / update: PASSED.</code></pre>
 <span class="lbl">Success criteria</span>
-<ul><li><b><code>GPO create / update: PASSED</code></b>. Both GPOs exist and both links are <b>DISABLED</b>, so nothing has reached any device yet.</li>
-<li>In GPMC each GPO shows <i>Scripts &rarr; Startup</i> and <i>Preferences &rarr; Scheduled Tasks</i>. The <i>wait for network</i> value may appear under <i>Extra Registry Settings</i>; it still applies.</li></ul>
+<ul><li><b><code>GPO create / update: PASSED</code></b>. The Audit GPO exists and its link is <b>DISABLED</b> on the first run, so nothing has reached any device yet.</li>
+<li>In GPMC the GPO shows <i>Scripts &rarr; Startup</i> and <i>Preferences &rarr; Scheduled Tasks</i>. The <i>wait for network</i> value may appear under <i>Extra Registry Settings</i>; it still applies.</li></ul>
 <span class="lbl">If it fails</span>
-<ul><li><i>Access is denied (Set-GPRegistryValue)</i>: usually transient (a file was in use). Re-run step 2; it is idempotent.</li>
+<ul><li><i>STOP: '&hellip;' publishes policy {&hellip;} &hellip; two base policies intersect</i>: that GPO carries another policy. See <a href="#ops">Day-2: move an OU to another GUID</a>.</li>
+<li><i>Access is denied (Set-GPRegistryValue)</i>: usually transient (a file was in use). Re-run step 2; it is idempotent.</li>
 <li><i>needs a Y/N confirmation, but the session is non-interactive</i>: run interactively, or add <code>-NoConfirm</code>.</li></ul>
 </div></div>
 
-<!-- ============================================================ STEP 4 -->
-<div class="step p-publish" id="s4a"><div class="sh"><div class="num">4</div><div><span class="ph">Publish &middot; step 4</span><h2>Validate the GPOs</h2></div><div class="where">reference device &middot; read-only</div></div><div class="sb">
+<!-- ============================================================ STEP 4 AUDIT -->
+<div class="step p-audit" id="s4a"><div class="sh"><div class="num">4</div><div><span class="ph">Audit round &middot; step 4</span><h2>Validate the Audit GPO</h2></div><div class="where">reference PAW &middot; read-only</div></div><div class="sb">
 <span class="lbl">Run</span>
-<pre><code>.\4_GPO_validate_gpos.ps1</code></pre>
+<pre><code>.\4_GPO_validate_gpos.ps1 -Mode Audit</code></pre>
 <span class="lbl">What it does</span>
-<p>For each GPO it checks the status, the AD vs SYSVOL version, the client-side extensions, security filtering (<i>Authenticated Users</i> GpoApply) and <i>wait for network</i>. It checks the payload and its hashes on <b>every domain controller</b>, the manifest mode, and the <code>scripts.ini</code> and scheduled-task contents (including <code>-NoConfirm</code>). Across both GPOs it checks the links, that the GUID is the same, that <b>Audit version &lt; Enforce version</b>, and the <b>active mode</b> of the OU.</p>
+<p>For the Audit GPO it checks the status, AD = SYSVOL version, the client-side extensions, security filtering (<i>Authenticated Users</i> GpoApply), <i>wait for network</i>, the payload and its hashes on <b>every domain controller</b>, the manifest mode, and the <code>scripts.ini</code> and scheduled-task contents (including <code>-NoConfirm</code>). With <code>-Mode</code>, a missing GPO of that mode FAILS. It always reports the <b>active mode</b> of the OU and FAILS if both links are enabled.</p>
 <span class="lbl">You should see</span>
-<pre class="out"><code>OK     Audit version AD/SYSVOL                     2 / 2
-OK     Audit payload on DC25-1.skynet-home.local   1 policy file(s) + deploy script, hashes match: Base v2026.11.23.3
-OK     Audit scheduled task                        WDAC-GPO-Deploy-Audit runAs NT AUTHORITY\System, every PT4H + at creation, removePolicy=1
-OK     Enforce payload on DC25-1.skynet-home.local 1 policy file(s) + deploy script, hashes match: Base v2026.11.23.4
-OK     Same policy GUID                            {352CC1A2-...} / {352CC1A2-...}
-OK     Version order                               Audit v2026.11.23.3 &lt; Enforce v2026.11.23.4
-OK     Active mode for the OU                      None
-GPO validation: PASSED.</code></pre>
+<pre class="out"><code>OK     Audit GPO                   'PAW Workstations - AppControl Audit' {9a0d525c-...} - modified ...
+OK     Audit version AD/SYSVOL     1 / 1
+OK     Audit CSEs                  GPP core, Registry, Scripts, GPP Scheduled Tasks registered
+OK     Audit security filtering    GpoApply: Authenticated Users
+OK     Audit payload on DC01.example.mil   1 policy file(s) + deploy script, hashes match: Base v2026.12.1.1
+OK     Audit scheduled task        WDAC-GPO-Deploy-Audit runAs NT AUTHORITY\System, every PT4H + at creation, removePolicy=1
+OK     Audit link                  linked to OU=PAW Workstations,DC=example,DC=mil, enabled=False, enforced=False, order 1
+OK     Active mode for the OU      None
+GPO validation (Audit): PASSED.</code></pre>
 <span class="lbl">Success criteria</span>
-<ul><li><b><code>GPO validation: PASSED</code></b> and <b>Active mode for the OU: None</b>. Both GPOs are ready and no link is on yet.</li></ul>
+<ul><li><b><code>GPO validation (Audit): PASSED</code></b> and <b>Active mode for the OU: None</b> on the first round.</li></ul>
 <span class="lbl">If it fails</span>
 <ul><li><i>version AD/SYSVOL differ</i> or a payload hash mismatch on a DC: SYSVOL replication is still in progress. Wait, then re-run (or re-run step 2).</li>
 <li><i>BOTH links are enabled</i>: someone edited links by hand. Use step 3 to set one mode.</li></ul>
 </div></div>
 
 <!-- ============================================================ STEP 3 AUDIT -->
-<div class="step p-audit" id="s3a"><div class="sh"><div class="num">3</div><div><span class="ph">Audit &middot; step 3</span><h2>Switch the OU to Audit</h2></div><div class="where">reference device &middot; enables the Audit link &middot; asks Y/N</div></div><div class="sb">
+<div class="step p-audit" id="s3a"><div class="sh"><div class="num">3</div><div><span class="ph">Audit round &middot; step 3</span><h2>Switch the OU to Audit</h2></div><div class="where">reference PAW &middot; enables the Audit link &middot; asks Y/N</div></div><div class="sb">
 <span class="lbl">Run</span>
 <pre><code>.\3_GPO_set_mode.ps1 -Mode Audit -GpUpdate     # -GpUpdate also refreshes policy on THIS computer</code></pre>
 <span class="lbl">What it does</span>
-<p>It enables the <b>Audit</b> link and makes sure the Enforce link is disabled (it always disables before it enables). With <code>-GpUpdate</code> it runs <code>gpupdate /target:computer /force</code> on the reference device. Other PAWs pick it up at their next background refresh (90 &plusmn; 30 minutes), at boot, or when you run <code>gpupdate /target:computer /force</code> on them. About <b>1 minute</b> after Group Policy creates the task, the task deploys the Audit policy as SYSTEM.</p>
+<p>It enables the <b>Audit</b> link and makes sure the Enforce link is disabled (it always disables before it enables). It only needs the GPO of the requested mode. With <code>-GpUpdate</code> it runs <code>gpupdate /target:computer /force</code> on the reference PAW. Other PAWs pick it up at their next background refresh (90 &plusmn; 30 minutes), at boot, or with <code>gpupdate /target:computer /force</code>. About <b>1 minute</b> after Group Policy creates the task, the task deploys the Audit policy as SYSTEM and raises the CodeIntegrity log to <code>CILogSizeMB</code> (Event 1003).</p>
 <span class="lbl">You should see</span>
-<pre class="out"><code>WARNING: this changes App Control - switch OU=... from mode 'None' to mode 'Audit'
-  Audit link ENABLED (package v2026.11.23.3), Enforce link disabled. Devices log what would be blocked (Event 3076); nothing is blocked.
-OK     Audit link               ... - AppControl Audit: enabled=True (was False) - package v2026.11.23.3
-OK     Enforce link             ... - AppControl Enforce: enabled=False (was False) - package v2026.11.23.4
-OK     Mode                     OU=... is now in mode 'Audit'
+<pre class="out"><code>WARNING: this changes App Control - switch OU=PAW Workstations,DC=example,DC=mil from mode 'None' to mode 'Audit'
+  Audit link ENABLED (package v2026.12.1.1), Enforce link disabled. Devices log what would be blocked (Event 3076); nothing is blocked.
+Continue? [Y/N]: Y
+OK     Audit link               PAW Workstations - AppControl Audit: enabled=True (was False) - package v2026.12.1.1
+OK     Enforce link             'PAW Workstations - AppControl Enforce' not published yet - nothing to link
+OK     Mode                     OU=PAW Workstations,DC=example,DC=mil is now in mode 'Audit'
 OK     gpupdate (this computer) Updating policy... Computer Policy update has completed successfully.
 Set mode Audit: PASSED.</code></pre>
 <span class="lbl">Then, on a PAW (about 1 to 2 minutes later)</span>
 <pre><code>CiTool.exe -lp | Select-String 'PAW-WDAC-GPO' -Context 0,6       # the Audit policy is listed and active
-Get-Content C:\Windows\Logs\WDAC-GPO\Deploy-WDACPolicy.log -Tail 2</code></pre>
-<pre class="out"><code>[INFO] [Audit] PAW-WDAC-GPO-Audit {352cc1a2-...}: deployed v2026.11.23.3 (Audit), was not active; CiTool now reports v2026.11.23.3, IsAuthorized True.
-       ... run as NT AUTHORITY\SYSTEM from \\&lt;domain&gt;\SysVol\&lt;domain&gt;\Policies\{GPO}\Machine\Scripts\Startup\WDAC
-[INFO] [Audit] Win32_DeviceGuard V-243450 kernel = 2 (ENFORCING), V-243451 user = 1 (AUDIT) (expected user 1 (AUDIT) for Audit).</code></pre>
+Get-Content C:\Windows\Logs\WDAC-GPO\Deploy-WDACPolicy.log -Tail 3</code></pre>
 <span class="lbl">Success criteria</span>
-<ul><li><b><code>Set mode Audit: PASSED</code></b>, and on the PAW the deploy log says <b>deployed v… (Audit)</b>. No reboot is needed.</li></ul>
+<ul><li><b><code>Set mode Audit: PASSED</code></b>, and on the PAW the deploy log says <b>deployed v&hellip; (Audit)</b>. No reboot is needed.</li></ul>
 </div></div>
 
 <!-- ============================================================ STEP 5 AUDIT -->
-<div class="step p-audit" id="s5a"><div class="sh"><div class="num">5</div><div><span class="ph">Audit &middot; step 5</span><h2>Validate the endpoints (Audit)</h2></div><div class="where">reference device &rarr; PAWs &middot; read-only</div></div><div class="sb">
+<div class="step p-audit" id="s5a"><div class="sh"><div class="num">5</div><div><span class="ph">Audit round &middot; step 5</span><h2>Validate the endpoints (Audit)</h2></div><div class="where">reference PAW &rarr; PAWs &middot; read-only</div></div><div class="sb">
 <span class="lbl">Run</span>
-<pre><code>.\5_GPO_validate_endpoint.ps1                                    # this computer (no WinRM)
-.\5_GPO_validate_endpoint.ps1 -ComputerName PAW01, PAW02         # other PAWs, over WinRM</code></pre>
+<pre><code>.\5_GPO_validate_endpoint.ps1                                    # this computer, locally (no WinRM)
+.\5_GPO_validate_endpoint.ps1 -ComputerName PAW02, PAW03         # other PAWs, over WinRM</code></pre>
 <span class="lbl">What it does</span>
-<p>Per computer, it checks: in the target OU; <code>gpresult</code> applied GPOs (<b>Audit GPO only</b>); the scheduled task and its last result; the last deployment (<code>state.json</code>, deploy log); CiTool (the GUID active at the <b>Audit package version</b> and authorized); Event 3099; <code>Win32_DeviceGuard</code>; 3076/3077 counts since deployment; and every FilePath rule folder from the published manifest (admin-only?). It ends with the <b>STIG check</b>.</p>
+<p>Per computer, it checks: in the target OU; <code>gpresult</code> applied GPOs (<b>Audit GPO only</b>); the scheduled task and its last result; the last deployment (<code>state.json</code>, deploy log); the <b>CodeIntegrity log size</b> the endpoint script set; CiTool (the GUID active at the <b>Audit package version</b> and authorized); Event 3099; <code>Win32_DeviceGuard</code>; 3076/3077 counts since deployment; and every FilePath rule folder of the published manifest. It ends with the <b>STIG check</b>.</p>
 <span class="lbl">You should see</span>
-<pre class="out"><code>OK     PAW01 applied GPOs                     ...; ... - AppControl Audit; Default Domain Policy
-OK     PAW01 scheduled task                   WDAC-GPO-Deploy-Audit Ready, last run ... result 0
-OK     PAW01 active policy                    PAW-WDAC-GPO-Audit {352cc1a2-...} v2026.11.23.3 active=True authorized=True (GPO package v2026.11.23.3)
-OK     PAW01 Event 3099                       Refreshed and activated Code Integrity policy {352cc1a2-...} PAW-WDAC-GPO-Audit. id GPO-AUDIT-2026.11.23.3. Status 0x0
-OK     PAW01 Win32_DeviceGuard                V-243450 kernel 2 (ENFORCING) / V-243451 user 1 (AUDIT) - user mode 1 (AUDIT) expected in Audit mode
+<pre class="out"><code>OK     PAW01 applied GPOs           ...; PAW Workstations - AppControl Audit; Default Domain Policy
+OK     PAW01 scheduled task         WDAC-GPO-Deploy-Audit Ready, last run ... result 0
+OK     PAW01 CodeIntegrity log      500 MB at the last run (CILogSizeMB 500; Raised)
+OK     PAW01 active policy          PAW-WDAC-GPO-Audit {352cc1a2-...} v2026.12.1.1 active=True authorized=True (GPO package v2026.12.1.1)
+OK     PAW01 Event 3099             Refreshed and activated Code Integrity policy {352cc1a2-...} PAW-WDAC-GPO-Audit. id GPO-AUDIT-2026.12.1.1. Status 0x0
+OK     PAW01 Win32_DeviceGuard      V-243450 kernel 2 (ENFORCING) / V-243451 user 1 (AUDIT) - user mode 1 (AUDIT) expected in Audit mode: V-243451 stays open until Enforce
+OK     PAW01 events since ...       3076 (would block) = 37, 3077 (blocked) = 0 - on the reference device: reboot, use every application,
+                                    then 5_1_GPO_harvest_audit_events.ps1 turns them into rules (or reports CLEAN) before enforcing
 Endpoint validation (Audit): PASSED with N warning(s).
 STIG check on PAW01 (Win32_DeviceGuard):
   V-243450 kernel-mode code integrity  2 (ENFORCING)  COMPLIANT
   V-243451 user-mode code integrity    1 (AUDIT)  AUDIT - logs only, not compliant until Enforce</code></pre>
 <span class="lbl">Success criteria</span>
-<ul><li><b><code>Endpoint validation (Audit): PASSED</code></b>, with the Audit policy active and authorized.</li>
+<ul><li><b><code>Endpoint validation (Audit): PASSED</code></b>, with the Audit policy active and authorized <b>on the reference PAW</b> (it must run exactly the published version for <code>5_1</code>).</li>
 <li>STIG shows <b>V-243451 = 1 (AUDIT)</b>. That is <b>expected</b>: it stays a finding until you enforce.</li></ul>
 <span class="lbl">If something is wrong</span>
 <ul><li><i>WDAC-GPO-Deploy-Audit not present</i>: the PAW hasn't refreshed yet. Run <code>gpupdate /target:computer /force</code> on it and wait about 2 minutes.</li>
 <li><i>Applied GPOs missing the WDAC GPO</i>: the computer isn't in the OU, the link is disabled, or security filtering excludes it.</li>
-<li><i>WinRM … Cannot find the computer</i>: run step 5 on the PAW itself without <code>-ComputerName</code>.</li></ul>
+<li><i>CodeIntegrity log: state.json has no CILog record</i>: the PAW ran an older <code>Deploy-WDACPolicy.ps1</code>; the next published package fixes it.</li>
+<li><i>WinRM &hellip; Cannot find the computer</i>: run step 5 on the PAW itself without <code>-ComputerName</code>.</li></ul>
 </div></div>
 
-<!-- ============================================================ AUDIT PERIOD -->
-<section id="audit" class="p-audit"><h2><span class="chip">12</span>The audit period: find what Enforce would block</h2>
-<p>In Audit nothing is blocked; Windows logs <b>Event 3076</b> for every file the policy <i>would</i> block. Let users run <b>every</b> application and workflow for a full work cycle: logon (CAC/smart card), browsers, admin tools, agents (EDR, SIEM, scanners), printing and VPN.</p>
-<h4>Review what would be blocked</h4>
-<pre><code># on a PAW (or wrap in Invoke-Command -ComputerName PAW01 { ... })
-$since = (Get-Date).AddDays(-7)
-Get-WinEvent -FilterHashtable @{ LogName = 'Microsoft-Windows-CodeIntegrity/Operational'; Id = 3076; StartTime = $since } |
-  ForEach-Object { $d = @{}; ([xml]$_.ToXml()).Event.EventData.Data | ForEach-Object { $d[$_.Name] = $_.'#text' }
-    [pscustomobject]@{ File = ($d['File Name'] -replace '^\\Device\\HarddiskVolume\d+', 'C:'); Process = ($d['Process Name'] -replace '.*\\', '')
-                       Policy = $d['PolicyName']; UserWriteable = $d['UserWriteable'] } } |
-  Group-Object File | Sort-Object Count -Descending | Select-Object Count, Name</code></pre>
-<div class="tw"><table><thead><tr><th>You find…</th><th>Do this</th></tr></thead><tbody>
-<tr><td>An approved app is flagged</td><td>Add a rule to <code>Base-Enforce.xml</code>, keeping the same PolicyID. Prefer a <b>publisher</b> rule for signed code; a <b>FilePath</b> rule only for admin-only install folders (check <code>UserWriteable = false</code> in the event); a hash rule as a last resort. Then <b>republish</b>: <code>1 &rarr; 2 &rarr; 4</code>. PAWs in Audit move to the new, higher Audit version on their own.</td></tr>
-<tr><td>Something that should never run</td><td>Nothing to do. Enforce will block it.</td></tr>
-<tr><td>MSI setup DLLs (<code>MSIxxxx.tmp</code> in <code>C:\Windows\Installer</code> or <code>%TEMP%</code>)</td><td>Installer helpers from manual installs. Deploy software with <b>MECM as managed installer</b>; don't allow these by path.</td></tr>
-<tr><td>A file blocked by an explicit <b>deny</b> rule (3089 VerificationError 26)</td><td>Deny rules always win over allow rules. Allowing the file means removing the deny rule, which is a security decision; document it.</td></tr>
+<!-- ============================================================ SCREEN -->
+<div class="phase p-screen" id="screen"><b>Screen</b><div class="bar"></div><span class="d">turn the reference PAW's audit events into rules, until nothing is left</span></div>
+
+<!-- ============================================================ STEP 5_1 -->
+<div class="step p-screen" id="s51"><div class="sh"><div class="num">5_1</div><div><span class="ph">Screen &middot; step 5_1</span><h2>Screen the audit events into rules</h2></div><div class="where">reference PAW &middot; writes C:\WDAC\Source &middot; asks Y/N</div></div><div class="sb">
+<span class="lbl">Before you run it</span>
+<ol><li>The reference PAW runs the <b>published Audit version</b> (step 5 is PASSED on it).</li>
+<li><b>Reboot it</b>, so drivers, services and startup items load under that Audit version.</li>
+<li>Log on and <b>use every application and workflow</b> for a full work cycle: CAC / smart card logon, browsers, admin tools, agents (EDR, SIEM, scanners), printing, VPN, and every app an admin runs on a PAW.</li></ol>
+<span class="lbl">Run</span>
+<pre><code>.\5_1_GPO_harvest_audit_events.ps1 -ReportOnly                       # first look: what would it do? (writes no policy)
+.\5_1_GPO_harvest_audit_events.ps1                                   # events since the last boot (default -Since LastBoot)
+.\5_1_GPO_harvest_audit_events.ps1 -ExcludedAppPattern 'Mozilla|Firefox'   # apps that must stay BLOCKED get no rule</code></pre>
+<figure class="dia"><a class="img" href="../images/WDAC-GPO-Harvest.svg"><img src="../images/WDAC-GPO-Harvest.png" loading="lazy" width="1600" height="1487" onerror="this.parentNode.parentNode.classList.add('missing')" alt="What 5_1 does on the reference PAW: it reads the CodeIntegrity 3076 audit events and their 3089 signature records since the last boot, keeps only those of the published Audit package, de-conflicts them into one item per file with kernel and user scenarios apart and the deny rules of the base found first, builds allow rules from the file on disk or hash rules from the event, merges them into the Audit package's own policy with its options kept, proves the result, and reports RULES BUILT, CLEAN or GAPS"></a>
+<div class="miss">The screening diagram is <code>OCT_2026/GPO/images/WDAC-GPO-Harvest.png</code> in the repository. Open this page from a clone of the repository to see it here.</div>
+<figcaption>What <code>5_1</code> does. Click the picture for the SVG. Source: <code>images/WDAC-GPO-Harvest.svg</code>.</figcaption></figure>
+<span class="lbl">What it reads</span>
+<ul><li>The <b>published Audit package</b> of the target OU: its GUID and its PolicyID label <code>GPO-AUDIT-&lt;version&gt;</code>. It <b>stops</b> when none is published, when <code>PolicyGuid.txt</code> names another policy, or when this PAW does not run exactly that version.</li>
+<li>CodeIntegrity <b>3076</b> (audit) and <b>3089</b> (signature) events since the last boot, joined by ActivityID. Only events of that GUID <b>and</b> label count; others are counted and ignored. AppLocker <i>MSI and Script</i> <b>8028 / 8039</b> events are reported, but get no rules.</li>
+<li>It warns when the log is below <code>CILogSizeMB</code>, when it <b>wrapped</b> (its oldest record is newer than the window start), or when the PAW has not rebooted since the Audit version was activated.</li></ul>
+<span class="lbl">How it de-conflicts</span>
+<div class="tw"><table><thead><tr><th>Rule</th><th>Why</th></tr></thead><tbody>
+<tr><td><b>One item per file</b>, across all its events and hashes</td><td>The same file loads many times; it needs one decision</td></tr>
+<tr><td><b>Kernel (131) and user (12) scenarios kept apart</b></td><td>A driver and a user-mode file need rules in different signing scenarios</td></tr>
+<tr><td><b>Deny rules of the base first</b> (file hash, file name + version range, denied signer)</td><td>An allow rule never beats a deny rule. A hit is reported as <i>Blocked by a deny rule</i> and <b>stays blocked</b> under Enforce.</td></tr>
+<tr><td><b><code>-ExcludedAppPattern</code></b> (path, original file name, product, publisher or process)</td><td>Applications that must stay blocked get no rule. Use it for your <b>known-block test app</b>.</td></tr>
+<tr><td><b>Flags</b>: kernel &middot; unsigned &middot; user-writable &middot; user profile &middot; temp or download folder &middot; wildcard &middot; not on disk &middot; changed since the event</td><td>Shown in the proposed list and the evidence, so you can judge each file before you answer Y</td></tr>
 </tbody></table></div>
-<div class="note ok"><b class="t">Ready to enforce when…</b>a full work cycle produces no 3076 for anything you need. Pick an app you deliberately don't allow as your <b>known-block test</b> for step 5, for example a browser that isn't on the approved list.</div>
+<span class="lbl">How it builds and proves</span>
+<ol><li>It prints the <b>proposed rules</b> and writes them to <code>C:\WDAC\GPO\Harvest\&lt;stamp&gt;\harvest-evidence.md</code> and <code>.csv</code> (user names replaced with <code>%USERPROFILE%</code>). Then the <b>yellow Y/N prompt</b>.</li>
+<li>Files on disk: rules at <code>-Level FilePublisher</code> with <code>-Fallback Hash</code>, built by a ConfigCI worker in Windows PowerShell 5.1. Files no longer on disk: SHA1 + SHA256 hash rules from the event, in the scenario they were audited in.</li>
+<li>The new rules are merged <b>into the published Audit package's own XML, base first</b>, and the merged policy gets the base's <b>options back exactly</b> (option 18 stays).</li>
+<li><b>Gate</b> before anything is written: identity, options = the base's, <b>every base rule kept</b>, unique rule IDs, schema, portability and a compile test. Any FAIL stops with <code>C:\WDAC\Source</code> untouched.</li></ol>
+<span class="lbl">You should see (a round with files left to allow)</span>
+<pre class="out"><code>OK     Published Audit package    'PAW Workstations - AppControl Audit': PAW-WDAC-GPO-Audit {352CC1A2-...} v2026.12.1.1, PolicyID label GPO-AUDIT-2026.12.1.1, ...
+OK     Audit link                 ENABLED on OU=PAW Workstations,DC=example,DC=mil
+OK     Window                     events since 2026-12-01 10:02:11 (LastBoot); last boot 2026-12-01 10:02:11; GPO-AUDIT-2026.12.1.1 activated 2026-12-01 09:18:40
+OK     Reboot since activation    yes - boot drivers, services and startup items have loaded under this Audit version
+OK     CodeIntegrity log size     500 MB, ... record(s), Circular
+OK     Log covers the window      oldest record ... - nothing in the window was overwritten
+OK     Audit events               ... x 3076 in the window; ... raised by GPO-AUDIT-2026.12.1.1 (the published Audit package), ... of them signed (3089 joined by ActivityID)
+OK     Files (de-conflicted)      8 file(s) from ... event(s): 3 rule(s) from the file on disk, 3 hash rule(s) from the event (file gone), 1 blocked by a deny rule, 1 excluded
+WARN   Blocked by a deny rule     C:\Windows\Microsoft.NET\Framework64\v4.0.30319\AddInProcess.exe - ID_DENY_ADDINPROCESS_0_0 (deny rule, FileName AddInProcess.exe).
+                                  An allow rule cannot override it: it stays BLOCKED under Enforce. ...
+
+WARNING: this changes App Control - write C:\WDAC\Source\Base-Audit-Merged.xml - 6 file(s) allowed by new rules (FilePublisher, fallback Hash), merged into the Audit v2026.12.1.1 policy
+  Nothing is deployed. Next: 1_GPO_build_packages.ps1 -Mode Audit, 2_GPO_create_gpos.ps1 -Mode Audit, 4_GPO_validate_gpos.ps1 - then reboot, run every app and run this step again.
+  Review every file above (or ...\harvest-evidence.md): each one will be ALLOWED once enforced.
+Continue? [Y/N]: Y
+OK     Written                    C:\WDAC\Source\Base-Audit-Merged.xml (SHA-256 ...) - 16 rule(s) for 6 file(s)
+OK     Result                     RULES BUILT for 6 file(s). Publish them as the next Audit version and screen again. Record: C:\WDAC\GPO\Harvest\...\harvest.json
+Harvest: PASSED with N warning(s).</code></pre>
+<span class="lbl">Outcomes</span>
+<div class="tw"><table><thead><tr><th>Result</th><th>Written</th><th>Next</th></tr></thead><tbody>
+<tr><td><b>RULES BUILT</b>: files were left to allow</td><td><code>C:\WDAC\Source\Base-Audit-Merged.xml</code> (the previous one is kept in <code>Harvest\&lt;stamp&gt;\backup\</code>)</td><td>Another Audit round (<a href="#rounds">below</a>)</td></tr>
+<tr><td><b>CLEAN</b>: nothing left to allow</td><td><code>C:\WDAC\Source\Base-Enforce.xml</code> = the screened Audit policy with Audit Mode OFF, checked to carry the same rules and options</td><td><a href="#enforce">Enforce</a></td></tr>
+<tr><td><b>GAPS</b>: <code>-ReportOnly</code>, or only files a deny rule blocks</td><td>no policy file</td><td>Review; keep them blocked with <code>-ExcludedAppPattern</code>, or change the base policy deliberately</td></tr>
+</tbody></table></div>
+<p class="sub">Every run writes <code>Harvest\&lt;stamp&gt;\harvest.json</code> (window, event counts, files per action, the policy files and their SHA-256). A finished run also writes <code>Harvest\latest.json</code>, which step 1 reads for <i>Audit before Enforce</i>.</p>
+<div class="note warn"><b class="t">Every file you allow here is allowed on every PAW in the OU once enforced.</b>Read the proposed list before you answer Y. Things to question: <b>unsigned</b> files, files in a <b>user profile</b>, <b>temp or download</b> folders, and installer helpers (<code>MSIxxxx.tmp</code>). Deploy software through <b>MECM as managed installer</b> instead of allowing installer leftovers.</div>
+</div></div>
+
+<!-- ============================================================ ROUNDS -->
+<section id="rounds" class="p-screen"><h2><span class="chip">6</span>More Audit rounds until CLEAN</h2>
+<p>After <b>RULES BUILT</b>, publish the new rules as the next Audit version and screen again. Step 1 now builds from <code>Base-Audit-Merged.xml</code> (a harvest record produced it), so the rules of every earlier round are kept; it warns if a published rule would be lost. The Audit link is already on, so step 3 isn't needed.</p>
+<pre><code>.\1_GPO_build_packages.ps1 -Mode Audit       # Source: Base-Audit-Merged.xml (... harvest ...); "every rule of the published Audit ... is kept"
+.\2_GPO_create_gpos.ps1 -Mode Audit          # updates the Audit GPO in place (the prompt says the link is ENABLED)
+.\4_GPO_validate_gpos.ps1 -Mode Audit
+gpupdate /target:computer /force             # on the reference PAW; wait about 2 minutes
+.\5_GPO_validate_endpoint.ps1                # the reference PAW runs the NEW Audit version?
+#   reboot the reference PAW, use every application again, then:
+.\5_1_GPO_harvest_audit_events.ps1</code></pre>
+<p>The other PAWs in the OU move to the new, higher Audit version on their own at their next refresh. Repeat until <code>5_1</code> reports:</p>
+<pre class="out"><code>OK     Files (de-conflicted)      0 file(s) from 0 event(s): 0 rule(s) from the file on disk, 0 hash rule(s) from the event (file gone), 0 blocked by a deny rule, 0 excluded
+
+WARNING: this changes App Control - write C:\WDAC\Source\Base-Enforce.xml - the screened Audit v2026.12.3.1 policy with Audit Mode OFF
+  No 3076 event of GPO-AUDIT-2026.12.3.1 is left to allow in the window (...).
+  Nothing is deployed. Next: 1_GPO_build_packages.ps1 -Mode Enforce, 2_GPO_create_gpos.ps1 -Mode Enforce, 4_GPO_validate_gpos.ps1, 3_GPO_set_mode.ps1 -Mode Enforce.
+Continue? [Y/N]: Y
+OK     Written                    C:\WDAC\Source\Base-Enforce.xml (SHA-256 ...) - the Audit v2026.12.3.1 rules, Audit Mode OFF
+OK     Result                     CLEAN: Audit v2026.12.3.1 logged nothing left to allow. Record: C:\WDAC\GPO\Harvest\...\harvest.json
+Harvest: PASSED.</code></pre>
+<div class="note ok"><b class="t">Ready to enforce when&hellip;</b><code>5_1</code> reports <b>CLEAN</b> for the <b>published</b> Audit version after a reboot and a full work cycle. Pick an app you deliberately don't allow as your <b>known-block test</b> for step 5 (and keep it out of the rules with <code>-ExcludedAppPattern</code>), for example a browser that isn't on the approved list.</div>
 </section>
 
+<!-- ============================================================ ENFORCE -->
+<div class="phase p-enforce" id="enforce"><b>Enforce</b><div class="bar"></div><span class="d">the screened rules, Audit Mode OFF; files not allowed are blocked</span></div>
+
+<!-- ============================================================ STEP 1 ENFORCE -->
+<div class="step p-enforce" id="s1e"><div class="sh"><div class="num">1</div><div><span class="ph">Enforce &middot; step 1</span><h2>Build the Enforce package</h2></div><div class="where">reference PAW &middot; local files only</div></div><div class="sb">
+<span class="lbl">Run</span>
+<pre><code>.\1_GPO_build_packages.ps1 -Mode Enforce</code></pre>
+<span class="lbl">What it does</span>
+<p>The source is <code>C:\WDAC\Source\Base-Enforce.xml</code> (or <code>-EnforceXml</code>); missing, it stops and tells you to screen first. Then it checks that a <b>screened Audit policy</b> stands behind it:</p>
+<div class="tw"><table><thead><tr><th>Check</th><th>Problem when &hellip;</th></tr></thead><tbody>
+<tr><td>Published Audit</td><td>no Audit package is published, or it is another policy GUID</td></tr>
+<tr><td>Screened</td><td>no harvest record, the last harvest screened another Audit version, or it was not <b>CLEAN</b></td></tr>
+<tr><td>Same rules</td><td>the Enforce source differs from the published Audit package's rules (compared by content), or that package's XML is not on this PAW</td></tr>
+</tbody></table></div>
+<p>Any problem is a yellow <b>WARN</b> and a <b>Y/N prompt</b>; <b>N</b> (or a non-interactive session without <code>-NoConfirm</code>) stops with nothing built. The answer is recorded in the manifest (<code>AuditCheck.Confirmed</code>). The Enforce version must be <b>above the published Audit version</b>. The same gate as the Audit build follows, plus: the options equal the published Audit's <b>minus Audit Mode</b>.</p>
+<span class="lbl">You should see</span>
+<pre class="out"><code>OK     Source                       Enforce from C:\WDAC\Source\Base-Enforce.xml (written by 5_1_GPO_harvest_audit_events.ps1 after a clean screening) - ...
+OK     Published packages           Audit v2026.12.3.1 in 'PAW Workstations - AppControl Audit'; Enforce (none published)
+OK     Audit before Enforce         published Audit v2026.12.3.1; harvest 20261203-101500 CLEAN (LastBoot since ...); rules identical to the published Audit v2026.12.3.1
+OK     Version                      Enforce v2026.12.3.2 - today 2026-12-03, next counter after v2026.12.3.1; highest known v2026.12.3.1 (...)
+OK     Enforce GUID                 {352CC1A2-...} / base {352CC1A2-...} / Base Policy / v2026.12.3.2 - PolicyGuid.txt {352CC1A2-...}
+OK     Options                      Audit Mode OFF; other options as in the source: Disabled:Runtime FilePath Rule Protection, Disabled:Script Enforcement, ...
+OK     Options vs published Audit   only Audit Mode differs from Audit v2026.12.3.1
+OK     Identical &lt;FileRules&gt;        as in the source: ... child node(s)
+OK     Enforce package              Base PAW-WDAC-GPO-Enforce v2026.12.3.2 - {352CC1A2-...}.cip ... bytes SHA-256 ...
+OK     Package folder               C:\WDAC\GPO\Packages\20261203-104010\Enforce (recorded in C:\WDAC\GPO\Packages\latest-Enforce.txt)
+Package build (Enforce): PASSED.</code></pre>
+<span class="lbl">If it warns instead</span>
+<pre class="out"><code>WARN   Audit before Enforce       Audit v2026.12.3.1 was never screened: no harvest record in C:\WDAC\GPO\Harvest. Run 5_1_GPO_harvest_audit_events.ps1 until it reports CLEAN.
+
+WARNING: this changes App Control - build an ENFORCE package WITHOUT a screened Audit policy (1 problem(s))
+  ...
+  An Audit policy is needed first: 1 -Mode Audit, 2 -Mode Audit, 3 -Mode Audit, then 5_1_GPO_harvest_audit_events.ps1 until CLEAN.
+  Once enforced, every file this policy does not allow is BLOCKED on every device in the OU.
+Continue? [Y/N]: N</code></pre>
+<p>Answer <b>N</b>, then screen the published Audit version (<a href="#s51">5_1</a>) until CLEAN.</p>
+<span class="lbl">Success criteria</span>
+<ul><li><b><code>Package build (Enforce): PASSED</code></b> with <b>Audit before Enforce: OK</b> (not <i>built anyway</i>).</li>
+<li>Enforce version &gt; published Audit version, same GUID, option 18 still in the options.</li></ul>
+</div></div>
+
+<!-- ============================================================ STEPS 2 + 4 ENFORCE -->
+<div class="step p-enforce" id="s2e"><div class="sh"><div class="num">2 &middot; 4</div><div><span class="ph">Enforce &middot; steps 2 and 4</span><h2>Publish and validate the Enforce GPO</h2></div><div class="where">reference PAW &middot; changes AD + SYSVOL &middot; asks Y/N</div></div><div class="sb">
+<span class="lbl">Run</span>
+<pre><code>.\2_GPO_create_gpos.ps1 -Mode Enforce        # creates the Enforce GPO, link DISABLED; answer Y
+.\4_GPO_validate_gpos.ps1                    # no -Mode: both GPOs</code></pre>
+<span class="lbl">What it does</span>
+<p>Step 2 does for the Enforce GPO what it did for the Audit GPO (startup script and task <code>WDAC-GPO-Deploy-Enforce</code>, link disabled the first time). It refuses an Enforce package that isn't above the published Audit. Step 4 without <code>-Mode</code> checks both GPOs, and across them that they carry the <b>same GUID</b> and that <b>Enforce is above Audit</b>.</p>
+<span class="lbl">You should see (step 4)</span>
+<pre class="out"><code>OK     Audit payload on DC01.example.mil     1 policy file(s) + deploy script, hashes match: Base v2026.12.3.1
+OK     Audit link                            linked to OU=PAW Workstations,DC=example,DC=mil, enabled=True, enforced=False, order 1
+OK     Enforce payload on DC01.example.mil   1 policy file(s) + deploy script, hashes match: Base v2026.12.3.2
+OK     Enforce link                          linked to OU=PAW Workstations,DC=example,DC=mil, enabled=False, enforced=False, order 2
+OK     Same policy GUID                      {352CC1A2-5D94-4B47-890E-122AB8C73BAF} / {352CC1A2-5D94-4B47-890E-122AB8C73BAF}
+OK     Version order                         Audit v2026.12.3.1 &lt; Enforce v2026.12.3.2
+OK     Active mode for the OU                Audit
+GPO validation: PASSED.</code></pre>
+<span class="lbl">Success criteria</span>
+<ul><li><b><code>GPO create / update: PASSED</code></b> and <b><code>GPO validation: PASSED</code></b>: same GUID, <b>Audit &lt; Enforce</b>, active mode still <b>Audit</b>.</li></ul>
+<span class="lbl">If it fails</span>
+<ul><li><i>STOP: Enforce v&hellip; is not above the published Audit v&hellip;</i>: a new Audit round was published after this Enforce package. Screen it (<code>5_1</code>) and build a new Enforce package.</li>
+<li>Step 4 <i>WARN: Version order</i>: between rounds the Audit package is newer than the last Enforce package. Expected while the OU is in Audit; a <b>FAIL</b> means the Enforce link is enabled.</li></ul>
+</div></div>
+
 <!-- ============================================================ STEP 3 ENFORCE -->
-<div class="step p-enforce" id="s3e"><div class="sh"><div class="num">3</div><div><span class="ph">Enforce &middot; step 3</span><h2>Switch the OU to Enforce</h2></div><div class="where">reference device &middot; enables the Enforce link &middot; asks Y/N</div></div><div class="sb">
+<div class="step p-enforce" id="s3e"><div class="sh"><div class="num">3</div><div><span class="ph">Enforce &middot; step 3</span><h2>Switch the OU to Enforce</h2></div><div class="where">reference PAW &middot; enables the Enforce link &middot; asks Y/N</div></div><div class="sb">
 <span class="lbl">Run</span>
 <pre><code>.\3_GPO_set_mode.ps1 -Mode Enforce -GpUpdate</code></pre>
 <span class="lbl">What it does</span>
-<p>It <b>disables the Audit link</b> and <b>enables the Enforce link</b>. At each PAW's next refresh, Group Policy removes the <code>WDAC-GPO-Deploy-Audit</code> task and creates <code>WDAC-GPO-Deploy-Enforce</code>. About a minute later that task deploys <b>Enforce vN+1 over Audit vN in place, with no reboot</b>.</p>
+<p>It <b>disables the Audit link</b> and <b>enables the Enforce link</b>; it refuses when the published Enforce isn't above the published Audit. At each PAW's next refresh, Group Policy removes the <code>WDAC-GPO-Deploy-Audit</code> task and creates <code>WDAC-GPO-Deploy-Enforce</code>. About a minute later that task deploys <b>the Enforce version over the Audit version in place, with no reboot</b>.</p>
 <div class="note bad"><b class="t">From now on, files the policy doesn't allow are blocked.</b>Users see "Your organization used App Control for Business to block this app". In PowerShell the message is "An Application Control policy has blocked this file" (Event 3077).</div>
 <span class="lbl">You should see</span>
-<pre class="out"><code>WARNING: this changes App Control - switch OU=... from mode 'Audit' to mode 'Enforce'
-  Enforce link ENABLED (package v2026.11.23.4), Audit link disabled. Devices BLOCK every file the policy does not allow (Event 3077).
-OK     Audit link               ... - AppControl Audit: enabled=False (was True) - package v2026.11.23.3
-OK     Enforce link             ... - AppControl Enforce: enabled=True (was False) - package v2026.11.23.4
-OK     Mode                     OU=... is now in mode 'Enforce'
+<pre class="out"><code>WARNING: this changes App Control - switch OU=PAW Workstations,DC=example,DC=mil from mode 'Audit' to mode 'Enforce'
+  Enforce link ENABLED (package v2026.12.3.2), Audit link disabled. Devices BLOCK every file the policy does not allow (Event 3077).
+Continue? [Y/N]: Y
+OK     Audit link               PAW Workstations - AppControl Audit: enabled=False (was True) - package v2026.12.3.1
+OK     Enforce link             PAW Workstations - AppControl Enforce: enabled=True (was False) - package v2026.12.3.2
+OK     Mode                     OU=PAW Workstations,DC=example,DC=mil is now in mode 'Enforce'
 OK     gpupdate (this computer) Updating policy... Computer Policy update has completed successfully.
 Set mode Enforce: PASSED.</code></pre>
 <p>On a PAW, about 1 to 2 minutes after its refresh, the deploy log shows:</p>
-<pre class="out"><code>[INFO] [Enforce] PAW-WDAC-GPO-Enforce {352cc1a2-...}: deployed v2026.11.23.4 (Enforce), was v2026.11.23.3; CiTool now reports v2026.11.23.4, IsAuthorized True.
+<pre class="out"><code>[INFO] [Enforce] PAW-WDAC-GPO-Enforce {352cc1a2-...}: deployed v2026.12.3.2 (Enforce), was v2026.12.3.1; CiTool now reports v2026.12.3.2, IsAuthorized True.
 [INFO] [Enforce] Win32_DeviceGuard V-243450 kernel = 2 (ENFORCING), V-243451 user = 2 (ENFORCING) (expected user 2 (ENFORCING) for Enforce).</code></pre>
 <span class="lbl">Success criteria</span>
 <ul><li><b><code>Set mode Enforce: PASSED</code></b>: <b>Enforce link enabled, Audit link disabled</b>.</li>
-<li>Then re-run <code>.\4_GPO_validate_gpos.ps1</code> and expect <b>Active mode for the OU: Enforce</b>.</li></ul>
+<li>Re-run <code>.\4_GPO_validate_gpos.ps1</code> and expect <b>Active mode for the OU: Enforce</b>.</li></ul>
 </div></div>
 
 <!-- ============================================================ STEP 5 ENFORCE -->
-<div class="step p-enforce" id="s5e"><div class="sh"><div class="num">5</div><div><span class="ph">Enforce &middot; step 5</span><h2>Validate the endpoints (Enforce) with a known block</h2></div><div class="where">reference device &rarr; PAWs &middot; read-only</div></div><div class="sb">
+<div class="step p-enforce" id="s5e"><div class="sh"><div class="num">5</div><div><span class="ph">Enforce &middot; step 5</span><h2>Validate the endpoints (Enforce) with a known block</h2></div><div class="where">reference PAW &rarr; PAWs &middot; read-only</div></div><div class="sb">
 <span class="lbl">Run</span>
 <pre><code># 1) on a PAW, launch your known-block app once, e.g.:
 Start-Process 'C:\Program Files\Mozilla Firefox\firefox.exe'      # expect: "An Application Control policy has blocked this file"
 # 2) validate, telling step 5 which block is expected (regex)
 .\5_GPO_validate_endpoint.ps1 -ComputerName PAW01, PAW02 -BlockTestPattern 'Mozilla|Firefox'</code></pre>
 <span class="lbl">You should see</span>
-<pre class="out"><code>OK     PAW01 applied GPOs           ...; ... - AppControl Enforce; Default Domain Policy
+<pre class="out"><code>OK     PAW01 applied GPOs           ...; PAW Workstations - AppControl Enforce; Default Domain Policy
 OK     PAW01 scheduled task         WDAC-GPO-Deploy-Enforce Ready, last run ... result 0
-OK     PAW01 last deployment run    ... mode Enforce: Deployed; PAW-WDAC-GPO-Enforce Deployed 2026.11.23.3 -&gt; 2026.11.23.4
-OK     PAW01 active policy          PAW-WDAC-GPO-Enforce {352cc1a2-...} v2026.11.23.4 active=True authorized=True (GPO package v2026.11.23.4)
-OK     PAW01 Event 3099             Refreshed and activated Code Integrity policy {352cc1a2-...} PAW-WDAC-GPO-Enforce. id GPO-ENFORCE-2026.11.23.4. Status 0x0
+OK     PAW01 last deployment run    ... mode Enforce: Deployed; PAW-WDAC-GPO-Enforce Deployed 2026.12.3.1 -&gt; 2026.12.3.2
+OK     PAW01 active policy          PAW-WDAC-GPO-Enforce {352cc1a2-...} v2026.12.3.2 active=True authorized=True (GPO package v2026.12.3.2)
+OK     PAW01 Event 3099             Refreshed and activated Code Integrity policy {352cc1a2-...} PAW-WDAC-GPO-Enforce. id GPO-ENFORCE-2026.12.3.2. Status 0x0
 OK     PAW01 Win32_DeviceGuard      V-243450 kernel 2 (ENFORCING) / V-243451 user 2 (ENFORCING) - both PASS
 OK     PAW01 events since ...       3076 (would block) = 0, 3077 (blocked) = 2
 OK     PAW01 expected blocks        matching 'Mozilla|Firefox': C:\Program Files\Mozilla Firefox\firefox.exe &lt;- powershell.exe
@@ -515,16 +702,16 @@ STIG check on PAW01 (Win32_DeviceGuard):
   V-243450 kernel-mode code integrity  2 (ENFORCING)  COMPLIANT
   V-243451 user-mode code integrity    2 (ENFORCING)  COMPLIANT</code></pre>
 <span class="lbl">Success criteria</span>
-<ul><li><b><code>Endpoint validation (Enforce): PASSED</code></b>, with <b>Enforce GPO only</b> applied and the Enforce version active and authorized.</li>
+<ul><li><b><code>Endpoint validation (Enforce): PASSED</code></b>, with the <b>Enforce GPO only</b> applied and the Enforce version active and authorized.</li>
 <li><b>STIG 2 / 2</b>: <b>V-243450 and V-243451 COMPLIANT (Not a Finding)</b>.</li>
 <li>The only 3077s match your known-block pattern. Anything else is listed as <i>blocks to review</i>.</li>
 <li>Users confirm approved apps work, <b>including smart card / CAC logon and sign-in</b>.</li></ul>
 <span class="lbl">If you see blocks to review</span>
-<p>An approved app is missing from the policy. Fix it the same way as in the audit period (add rules &rarr; <code>1 &rarr; 2 &rarr; 4</code>). PAWs in Enforce move to the new, higher Enforce version on their own. If it's urgent, demote to Audit (<a href="#ops">Day-2</a>).</p>
+<p>An approved app is missing from the policy. Screen it in Audit (<a href="#ops">Day-2: add or change applications</a>), then build and publish a new Enforce package. If it's urgent, demote the OU to Audit (<a href="#ops">Day-2</a>).</p>
 </div></div>
 
 <!-- ============================================================ REBOOT -->
-<section id="reboot" class="p-verify"><h2><span class="chip">15</span>Prove it survives a reboot, and record the STIG result</h2>
+<section id="reboot" class="p-verify"><h2><span class="chip">7</span>Prove it survives a reboot, and record the STIG result</h2>
 <ol><li>Reboot one PAW, log on, and use your critical apps (for example the smart card / CAC sign-in).</li>
 <li>On the PAW, check that the startup script saw the policy:
 <pre><code>Get-Content C:\Windows\Logs\WDAC-GPO\Deploy-WDACPolicy.log -Tail 2      # "... (Enforce) is already active. run as NT AUTHORITY\SYSTEM ..."</code></pre></li>
@@ -533,114 +720,130 @@ STIG check on PAW01 (Win32_DeviceGuard):
     Format-List CodeIntegrityPolicyEnforcementStatus, UsermodeCodeIntegrityPolicyEnforcementStatus</code></pre>
 <pre class="out"><code>CodeIntegrityPolicyEnforcementStatus         : 2
 UsermodeCodeIntegrityPolicyEnforcementStatus : 2</code></pre></li>
-<li>Re-run <code>.\5_GPO_validate_endpoint.ps1 -ComputerName &lt;PAW&gt; -BlockTestPattern '&lt;regex&gt;'</code>: still <b>PASSED</b> and <b>2 / 2</b>.</li></ol>
-<div class="note"><b class="t">Evidence to keep</b><code>C:\WDAC\GPO\Logs\*.csv</code> + <code>*.log</code> (every step), <code>C:\WDAC\GPO\Packages\&lt;stamp&gt;\</code> (the exact policy published), and the STIG check output. Also keep the endpoint deploy log <code>C:\Windows\Logs\WDAC-GPO\Deploy-WDACPolicy.log</code>. The repo's <code>OCT_2026\scripts\7_DISA_STIG_CHECK.ps1</code> prints a formatted STIG report, if you have it.</div>
+<li>Re-run <code>.\5_GPO_validate_endpoint.ps1 -ComputerName &lt;PAW&gt; -BlockTestPattern '&lt;regex&gt;'</code>: still <b>PASSED</b> and <b>2 / 2</b>. The GroupPolicy/Operational log shows events <b>4018 / 5018</b> for the startup script.</li></ol>
+<div class="note"><b class="t">Evidence to keep</b><code>C:\WDAC\GPO\Logs\*.csv</code> + <code>*.log</code> (every step), <code>C:\WDAC\GPO\Packages\&lt;stamp&gt;\</code> (the exact policy published), <code>C:\WDAC\GPO\Harvest\&lt;stamp&gt;\</code> (every screening: <code>harvest.json</code> and the evidence of what was allowed), and the STIG check output. Also keep the endpoint deploy log <code>C:\Windows\Logs\WDAC-GPO\Deploy-WDACPolicy.log</code>. The repo's <code>OCT_2026\scripts\7_DISA_STIG_CHECK.ps1</code> prints a formatted STIG report.</div>
 </section>
 
 <!-- ============================================================ SIGN-OFF -->
-<section id="signoff" class="p-enforce"><h2><span class="chip">16</span>End-state sign-off checklist</h2>
+<section id="signoff" class="p-enforce"><h2><span class="chip">8</span>End-state sign-off checklist</h2>
 <p class="sub">Tick as you verify. The ticks are saved in this browser only.</p>
 <ul class="check" id="checklist">
-<li><label><input type="checkbox" data-k="c1"><span><b>Step 4</b> on the reference device: <code>GPO validation: PASSED</code> and <b>Active mode for the OU: Enforce</b></span></label></li>
-<li><label><input type="checkbox" data-k="c2"><span>GPMC: <b>Enforce GPO linked + link enabled</b> on the PAW OU; <b>Audit GPO linked, link disabled</b>. The link's separate "Enforced" (No Override) flag isn't needed.</span></label></li>
-<li><label><input type="checkbox" data-k="c3"><span>Each PAW: <code>gpresult /scope computer /r</code> shows the <b>Enforce</b> WDAC GPO only</span></label></li>
-<li><label><input type="checkbox" data-k="c4"><span>Each PAW: CiTool shows <b>&lt;prefix&gt;-Enforce vN+1</b> active + authorized, with Event 3099 <code>Status 0x0</code></span></label></li>
-<li><label><input type="checkbox" data-k="c5"><span><b>V-243450 (WPAW-00-001050)</b>: <code>CodeIntegrityPolicyEnforcementStatus = 2</code>, <b>Not a Finding</b></span></label></li>
-<li><label><input type="checkbox" data-k="c6"><span><b>V-243451 (WPAW-00-001060)</b>: <code>UsermodeCodeIntegrityPolicyEnforcementStatus = 2</code>, <b>Not a Finding</b></span></label></li>
-<li><label><input type="checkbox" data-k="c7"><span>Known-block app blocked (3077). Approved apps and CAC/smart card sign-in work, with no unexpected 3077s</span></label></li>
-<li><label><input type="checkbox" data-k="c8"><span>After a reboot: still 2 / 2; deploy log says <i>already active</i></span></label></li>
-<li><label><input type="checkbox" data-k="c9"><span>Evidence saved (step logs, package folder, STIG output)</span></label></li>
+<li><label><input type="checkbox" data-k="c1"><span><b>5_1</b> on the reference PAW reported <b>CLEAN</b> for the published Audit version, after a reboot and a full work cycle; the evidence of every round was reviewed</span></label></li>
+<li><label><input type="checkbox" data-k="c2"><span><b>Step 1 -Mode Enforce</b>: <b>Audit before Enforce: OK</b> (not <i>built anyway</i>); option 18 and every other kit option kept</span></label></li>
+<li><label><input type="checkbox" data-k="c3"><span><b>Step 4</b>: <code>GPO validation: PASSED</code>, same policy GUID, Audit &lt; Enforce, <b>Active mode for the OU: Enforce</b></span></label></li>
+<li><label><input type="checkbox" data-k="c4"><span>GPMC: <b>Enforce GPO linked + link enabled</b> on the PAW OU; <b>Audit GPO linked, link disabled</b>. The link's separate "Enforced" (No Override) flag isn't needed.</span></label></li>
+<li><label><input type="checkbox" data-k="c5"><span>Each PAW: <code>gpresult /scope computer /r</code> shows the <b>Enforce</b> WDAC GPO only</span></label></li>
+<li><label><input type="checkbox" data-k="c6"><span>Each PAW: CiTool shows <b>&lt;prefix&gt;-Enforce</b> at the Enforce package version, active + authorized, with Event 3099 <code>Status 0x0</code></span></label></li>
+<li><label><input type="checkbox" data-k="c7"><span><b>V-243450 (WPAW-00-001050)</b>: <code>CodeIntegrityPolicyEnforcementStatus = 2</code>, <b>Not a Finding</b></span></label></li>
+<li><label><input type="checkbox" data-k="c8"><span><b>V-243451 (WPAW-00-001060)</b>: <code>UsermodeCodeIntegrityPolicyEnforcementStatus = 2</code>, <b>Not a Finding</b></span></label></li>
+<li><label><input type="checkbox" data-k="c9"><span>Known-block app blocked (3077). Approved apps and CAC/smart card sign-in work, with no unexpected 3077s</span></label></li>
+<li><label><input type="checkbox" data-k="c10"><span>After a reboot: still 2 / 2; deploy log says <i>already active</i></span></label></li>
+<li><label><input type="checkbox" data-k="c11"><span>Every FilePath rule folder is admin-only in the image (no <i>writable by</i> WARN in steps 0 and 5), because option 18 honors the rules on any folder</span></label></li>
+<li><label><input type="checkbox" data-k="c12"><span>Evidence saved (step logs, package folders, harvest records, STIG output)</span></label></li>
 </ul>
 </section>
 
 <!-- ============================================================ OPS -->
-<section id="ops" class="p-ops"><h2><span class="chip">17</span>Day-2 operations</h2>
+<section id="ops" class="p-ops"><h2><span class="chip">9</span>Day-2 operations</h2>
 <div class="tw"><table><thead><tr><th>Task</th><th>How</th><th>What happens on the PAWs</th></tr></thead><tbody>
-<tr><td><b>Publish an updated policy</b> (same mode)</td><td>Update <code>C:\WDAC\Source\Base-Enforce.xml</code> (same PolicyID), then <code>.\1_GPO_build_packages.ps1</code> &rarr; <code>.\2_GPO_create_gpos.ps1</code> &rarr; <code>.\4_GPO_validate_gpos.ps1</code></td><td>They move to the new, higher version in place at the next refresh, within <code>TaskIntervalHours</code>, or at boot. No reboot is needed.</td></tr>
+<tr><td><b>Add or change applications</b></td><td>New applications are screened in Audit: demote the OU to Audit (below), or keep it enforced and accept that the app is blocked until the next Enforce package. Install and use the app on the reference PAW while it runs Audit, reboot, use it again, <code>5_1</code>. RULES BUILT &rarr; another Audit round; CLEAN &rarr; <code>1</code>, <code>2 -Mode Enforce</code>, <code>4</code>, <code>3 -Mode Enforce</code>.</td><td>They move to each new, higher version in place at the next refresh, within <code>TaskIntervalHours</code>, or at boot. No reboot is needed.</td></tr>
+<tr><td><b>Demote Enforce &rarr; Audit</b></td><td>In this order: <b>(1)</b> <code>.\3_GPO_set_mode.ps1 -Mode Audit</code> (it warns: expected), <b>(2)</b> <code>.\1_GPO_build_packages.ps1 -Mode Audit</code> &rarr; <code>.\2_GPO_create_gpos.ps1 -Mode Audit</code> &rarr; <code>.\4_GPO_validate_gpos.ps1</code> (a WARN that Enforce is not above Audit is expected), <b>(3)</b> <code>.\5_</code></td><td>They move from the Enforce version to the <b>new</b> Audit version in place. Switching the link alone does nothing, because endpoints never downgrade (deploy-log event 2001).</td></tr>
+<tr><td><b>Back to Enforce</b></td><td>Screen the new Audit version (<code>5_1</code>, CLEAN), then <code>1</code> and <code>2 -Mode Enforce</code>, <code>4</code>, <code>3 -Mode Enforce</code></td><td>In place: the new Enforce version is above the new Audit version</td></tr>
 <tr><td><b>Add a PAW</b></td><td>Move the computer account into the target OU; reboot it or run <code>gpupdate /target:computer /force</code></td><td>It gets whichever mode is enabled</td></tr>
 <tr><td><b>Remove a PAW from scope</b></td><td>Move it out of the OU</td><td>Updates stop and the task is removed. <b>The policy stays</b> until removed (step 6).</td></tr>
-<tr><td><b>Demote Enforce &rarr; Audit</b></td><td>Do it in this order: <b>(1)</b> <code>.\3_GPO_set_mode.ps1 -Mode Audit</code> (it warns: expected), <b>(2)</b> <code>.\1_</code> &rarr; <code>.\2_</code> &rarr; <code>.\4_</code> (a new, higher pair), <b>(3)</b> <code>.\5_</code></td><td>They move from Enforce vN+1 to the <b>new</b> Audit version in place. Switching the link alone does nothing, because endpoints never downgrade (deploy-log event 2001).</td></tr>
-<tr><td><b>Back to Enforce</b></td><td><code>.\3_GPO_set_mode.ps1 -Mode Enforce</code></td><td>In place: the new Enforce version is higher</td></tr>
+<tr><td><b>Move an OU to another policy GUID</b></td><td>Step 2 stops while a WDAC GPO carries another GUID, and step 0 FAILs its <i>Published &hellip; package</i> row. In this order: <b>(1)</b> <code>.\6_GPO_rollback.ps1 -Action DisableLinks</code>, <b>(2)</b> <code>.\6_GPO_rollback.ps1 -Action RemovePolicy -ComputerName &lt;every PAW in the OU&gt;</code>, <b>(3)</b> <code>.\6_GPO_rollback.ps1 -Action RemoveGpos</code>, <b>(4)</b> run the flow from step 0 with the new kit. If another GPO pair already carries the new GUID, point <code>AuditGpoName</code> / <code>EnforceGpoName</code> at that pair instead and retire the old pair with the same three actions (run with the old pair's names).</td><td>The old base policy is removed before the new one arrives, so two base policies never intersect</td></tr>
 </tbody></table></div>
-<div class="note warn"><b class="t">Why switch first when demoting?</b>If you publish while the Enforce link is still on, a PAW that refreshes in between takes the new, higher <i>Enforce</i> version and then ignores the new Audit one.</div>
+<div class="note warn"><b class="t">Why switch first when demoting?</b>If you publish while the Enforce link is still on, a PAW that refreshes in between takes the new, higher version as <i>Enforce</i> and then ignores the new Audit one.</div>
 </section>
 
 <!-- ============================================================ ROLLBACK -->
-<section id="rollback" class="p-ops"><h2><span class="chip">18</span>Rollback and removal (step 6)</h2>
+<section id="rollback" class="p-ops"><h2><span class="chip">10</span>Rollback and removal (step 6)</h2>
 <pre><code>.\6_GPO_rollback.ps1 -Action DisableLinks -WhatIf                 # preview only
 .\6_GPO_rollback.ps1 -Action DisableLinks                         # OU -&gt; mode None; devices KEEP their policy
 .\6_GPO_rollback.ps1 -Action RemovePolicy -ComputerName PAW01     # CiTool --remove-policy &lt;GUID&gt; (WinRM)
 .\6_GPO_rollback.ps1 -Action RemoveGpos                           # unlink + delete both GPOs</code></pre>
 <div class="tw"><table><thead><tr><th>Action</th><th>Effect</th><th>Guard</th></tr></thead><tbody>
 <tr><td><code>DisableLinks</code></td><td>No more deployments; the tasks are removed at the next refresh. Devices keep their current policy.</td><td>Y/N</td></tr>
-<tr><td><code>RemovePolicy</code></td><td>Removes the policy from the named devices <b>immediately</b> (STIG drops to 2 / 1 without a reboot; a reboot completes the removal). <b>V-243451 becomes a finding again.</b></td><td>Refuses while any WDAC link is enabled, because the GPO would redeploy it (<code>-Force</code> overrides for tests); Y/N</td></tr>
+<tr><td><code>RemovePolicy</code></td><td>Removes the policy (GUID from the GPO manifest, else <code>PolicyGuid.txt</code>) from the named devices <b>immediately</b> (STIG drops to 2 / 1 without a reboot; a reboot completes the removal). <b>V-243451 becomes a finding again.</b></td><td>Refuses while any WDAC link is enabled, because the GPO would redeploy it (<code>-Force</code> overrides for tests); Y/N</td></tr>
 <tr><td><code>RemoveGpos</code></td><td>Deletes both GPOs and their SYSVOL content. Devices keep their policy.</td><td>Y/N</td></tr>
 </tbody></table></div>
-<p class="sub">To relax a policy without removing it, publish a corrected package (Day-2) or demote to Audit. Both keep the devices managed.</p>
+<p class="sub">To relax a policy without removing it, publish a corrected package or demote to Audit (Day-2). Both keep the devices managed.</p>
 </section>
 
 <!-- ============================================================ TROUBLE -->
-<section id="trouble" class="p-ops"><h2><span class="chip">19</span>Troubleshooting</h2>
+<section id="trouble" class="p-ops"><h2><span class="chip">11</span>Troubleshooting</h2>
 <div class="tw"><table><thead><tr><th>Symptom</th><th>Cause</th><th>Fix</th></tr></thead><tbody>
 <tr><td>"running scripts is disabled on this system"</td><td>Execution policy</td><td><code>Set-ExecutionPolicy -Scope Process Bypass -Force</code> in each new window</td></tr>
-<tr><td>Steps 2, 3, 6: "needs a Y/N confirmation, but the session is non-interactive"</td><td>Remote or automated session</td><td>Run interactively, or add <code>-NoConfirm</code></td></tr>
-<tr><td>Step 5: <i>WDAC-GPO-Deploy-&lt;Mode&gt; not present</i></td><td>The PAW hasn't refreshed Group Policy yet</td><td><code>gpupdate /target:computer /force</code> on the PAW, wait about 2 minutes</td></tr>
-<tr><td>Step 5: <i>event source WDAC-GPO is not registered</i></td><td>The deploy script hasn't run on that PAW yet</td><td>As above</td></tr>
-<tr><td>Deploy log <b>2001</b> "newer version active … not downgrading"</td><td>You switched Enforce &rarr; Audit without a new pair</td><td>Build and publish a new pair (Day-2, demote)</td></tr>
+<tr><td>Steps 1, 2, 3, 5_1, 6: "needs a Y/N confirmation, but the session is non-interactive"</td><td>Remote or automated session</td><td>Run interactively, or add <code>-NoConfirm</code></td></tr>
+<tr><td>Step 1 Enforce: <b>STOP</b> "&hellip;\Base-Enforce.xml not found"</td><td>No CLEAN screening yet</td><td>Screen with <code>5_1</code> until it reports CLEAN</td></tr>
+<tr><td>Step 1 Enforce: <b>WARN</b> <i>Audit before Enforce</i> + Y/N</td><td>No harvest record, a harvest of another Audit version, not CLEAN, or rules that differ from the published Audit</td><td>Answer <b>N</b>; publish and screen the current Audit version. <code>-NoConfirm</code> builds anyway and records it.</td></tr>
+<tr><td>Step 1 Audit: <b>WARN</b> <i>rule(s) of the published Audit &hellip; are not in this source</i></td><td>The source lost rules (e.g. the kit base after screening rounds)</td><td>Build from <code>Base-Audit-Merged.xml</code>, or <code>-AuditXml</code> with the full rule set</td></tr>
+<tr><td>Steps 1 / 2 / 3: <b>STOP</b> <i>Enforce v&hellip; is not above the published Audit v&hellip;</i></td><td>A new Audit round was published after the Enforce package</td><td>Screen it (<code>5_1</code>) and build a new Enforce package</td></tr>
+<tr><td>Step 2: <b>STOP</b> <i>&hellip; two base policies intersect</i> / step 0: <b>FAIL</b> <i>Published &hellip; package &hellip; not PolicyGuid.txt</i></td><td>The WDAC GPOs carry another policy GUID than the kit</td><td>Move the OU off the old policy, or point the settings at the GPOs that carry the kit's GUID (<a href="#ops">Day-2</a>)</td></tr>
+<tr><td><code>5_1</code>: <b>STOP</b> <i>this device does not run the published Audit package</i></td><td>The PAW hasn't applied the published version yet, or isn't in the OU</td><td><code>gpupdate /target:computer /force</code>, wait ~2 min, check step 5, then reboot and run <code>5_1</code></td></tr>
+<tr><td><code>5_1</code>: <b>WARN</b> <i>Log covers the window</i> / <i>CodeIntegrity log size</i></td><td>The log wrapped or is below <code>CILogSizeMB</code></td><td>Let the endpoint script raise it (Event 1003), reboot, use the apps, run <code>5_1</code> again</td></tr>
+<tr><td><code>5_1</code>: <b>WARN</b> <i>Blocked by a deny rule</i></td><td>A deny rule of the base matches the file (a Microsoft block rule or a denied signer)</td><td>It stays blocked under Enforce. Keep it blocked (<code>-ExcludedAppPattern</code>), or change the base policy deliberately.</td></tr>
+<tr><td><code>5_1</code>: <b>WARN</b> <i>MSI, script and packaged-app events</i></td><td>AppLocker 8028 / 8039 events of this policy</td><td><code>5_1</code> builds no rules for them; review the files listed</td></tr>
+<tr><td>Steps 0 / 5: <b>WARN</b> FilePath folder <i>is writable by &hellip;</i></td><td>Standard users can write there; with option 18 the rule is honored there</td><td>Remove the write access in the image (section 4.3), or allow those files by publisher or hash</td></tr>
+<tr><td>Step 5: <i>WDAC-GPO-Deploy-&lt;Mode&gt; not present</i> / <i>event source WDAC-GPO is not registered</i></td><td>The PAW hasn't refreshed Group Policy yet</td><td><code>gpupdate /target:computer /force</code> on the PAW, wait about 2 minutes</td></tr>
+<tr><td>Deploy log <b>2001</b> "newer version active &hellip; not downgrading"</td><td>You switched Enforce &rarr; Audit without a new Audit package</td><td>Build and publish a new, higher Audit package (Day-2, demote)</td></tr>
 <tr><td>Deploy log <b>2002</b> "another custom base policy"</td><td>A different base policy is active, so the two intersect</td><td>Remove the other policy (<code>CiTool --remove-policy {GUID}</code>) or keep that device out of the OU</td></tr>
 <tr><td>Deploy log <b>2003</b> "not a workstation"</td><td>Server or DC in the OU</td><td>Move it out; servers are out of scope</td></tr>
+<tr><td>Deploy log <b>2006</b> "CodeIntegrity &hellip; log NOT raised"</td><td><code>wevtutil</code> failed, or a manual run without <code>-NoConfirm</code></td><td>Check the log text; the policy itself was still deployed</td></tr>
 <tr><td>Deploy log <b>3004</b> hash mismatch</td><td>SYSVOL payload altered, or replication incomplete</td><td>Step 4 (checks every DC); re-run step 2</td></tr>
 <tr><td>Step 4 <b>FAIL</b>: BOTH links are enabled</td><td>Links edited by hand in GPMC</td><td><code>.\3_GPO_set_mode.ps1 -Mode Audit</code> or <code>-Mode Enforce</code></td></tr>
-<tr><td>Step 2 created a <b>second</b> pair of GPOs</td><td>Different OU or settings than last time (the names follow the OU)</td><td>Set fixed GPO names in <code>GPO-Settings.psd1</code>; delete the extra pair</td></tr>
-<tr><td>WARN: FilePath folder <i>is writable by …</i></td><td>Standard users can write there, so Windows ignores the rule</td><td>Fix the folder ACL in the image, or allow those files by publisher/hash</td></tr>
-<tr><td>Unexpected <b>3077</b> under Enforce</td><td>An app is missing from the policy</td><td>Add rules &rarr; <code>1 &rarr; 2 &rarr; 4</code>, or demote to Audit</td></tr>
+<tr><td>Step 2 created a <b>new</b> GPO you didn't expect</td><td>Different OU or settings than last time (the names follow the OU)</td><td>Set fixed GPO names in <code>GPO-Settings.psd1</code>; delete the extra GPO</td></tr>
+<tr><td>Unexpected <b>3077</b> under Enforce</td><td>An app is missing from the policy</td><td>Screen it in Audit (Day-2), or demote to Audit</td></tr>
 <tr><td>A manual install/repair fails under Enforce</td><td>MSI helper DLLs aren't allowed</td><td>Install through MECM (managed installer), or during an Audit window</td></tr>
 <tr><td>STIG reads 1 or 0 although the policy is active</td><td>Activation not complete, or a non-elevated session</td><td>Run elevated; reboot once; re-check. Confirm <code>Enabled:UMCI</code> is in the policy and Audit Mode isn't.</td></tr>
 </tbody></table></div>
 </section>
 
 <!-- ============================================================ REFERENCE -->
-<section id="ref" class="p-ops"><h2><span class="chip">20</span>Reference</h2>
+<section id="ref" class="p-ops"><h2><span class="chip">12</span>Reference</h2>
 <h3>Scripts and parameters (<code>OCT_2026\GPO\scripts</code>)</h3>
 <div class="tw"><table><thead><tr><th>#</th><th>Script</th><th>Runs on</th><th>Changes</th><th>Parameters</th></tr></thead><tbody>
-<tr><td>0</td><td><code>0_GPO_pre-flight.ps1</code></td><td>reference device</td><td>nothing</td><td><code>-TargetOU</code></td></tr>
-<tr><td>1</td><td><code>1_GPO_build_packages.ps1</code></td><td>reference device</td><td>local <code>Packages\&lt;stamp&gt;\</code></td><td><code>-EnforceXml</code> &middot; <code>-AuditVersion</code> / <code>-EnforceVersion</code> (auto) &middot; <code>-SupplementalXml</code></td></tr>
-<tr><td>2</td><td><code>2_GPO_create_gpos.ps1</code></td><td>reference device</td><td>creates/updates both GPOs; new links disabled (Y/N)</td><td><code>-PackagePath</code> &middot; <code>-TargetOU</code> &middot; <code>-AuditGpoName</code> &middot; <code>-EnforceGpoName</code> &middot; <code>-TaskIntervalHours</code> &middot; <code>-NoConfirm</code></td></tr>
-<tr><td>3</td><td><code>3_GPO_set_mode.ps1</code></td><td>reference device</td><td>enables one link (Y/N)</td><td><b><code>-Mode Audit|Enforce|None</code></b> &middot; <code>-GpUpdate</code> &middot; <code>-TargetOU</code> &middot; GPO names &middot; <code>-NoConfirm</code></td></tr>
-<tr><td>4</td><td><code>4_GPO_validate_gpos.ps1</code></td><td>reference device</td><td>nothing</td><td><code>-TargetOU</code> &middot; GPO names</td></tr>
-<tr><td>5</td><td><code>5_GPO_validate_endpoint.ps1</code></td><td>reference device &rarr; PAWs</td><td>nothing</td><td><code>-ComputerName</code> (local without WinRM) &middot; <code>-ExpectedMode</code> &middot; <code>-BlockTestPattern</code> &middot; <code>-TargetOU</code> &middot; GPO names</td></tr>
-<tr><td>6</td><td><code>6_GPO_rollback.ps1</code></td><td>reference device / PAWs</td><td>rollback/removal (Y/N)</td><td><b><code>-Action DisableLinks|RemovePolicy|RemoveGpos</code></b> &middot; <code>-ComputerName</code> &middot; <code>-Force</code> &middot; <code>-NoConfirm</code> &middot; <code>-WhatIf</code></td></tr>
-<tr><td>&ndash;</td><td><code>Deploy-WDACPolicy.ps1</code></td><td>PAWs (run by the GPO)</td><td>deploys the .cip with CiTool</td><td><code>-Mode</code> &middot; <code>-PayloadPath</code> &middot; <code>-NoConfirm</code> (always passed by the GPO)</td></tr>
-<tr><td>&ndash;</td><td><code>GPO-Settings.psd1</code>, <code>WDAC-GPO-Common.ps1</code>, <code>WDAC-Version.ps1</code>, <code>WDAC-Confirm.ps1</code></td><td colspan="3">settings and helpers (dot-sourced; you don't run them)</td></tr>
+<tr><td>0</td><td><code>0_GPO_pre-flight.ps1</code></td><td>reference PAW</td><td>nothing</td><td><code>-TargetOU</code></td></tr>
+<tr><td>1</td><td><code>1_GPO_build_packages.ps1</code></td><td>reference PAW</td><td>local <code>Packages\&lt;stamp&gt;\&lt;Mode&gt;\</code> (Y/N only for Enforce without a screening)</td><td><b><code>-Mode Audit|Enforce</code></b> (required) &middot; <code>-AuditXml</code> &middot; <code>-EnforceXml</code> &middot; <code>-Version</code> (auto) &middot; <code>-SupplementalXml</code> &middot; <code>-NoConfirm</code></td></tr>
+<tr><td>2</td><td><code>2_GPO_create_gpos.ps1</code></td><td>reference PAW</td><td>creates/updates the GPO of that mode; new link disabled (Y/N)</td><td><b><code>-Mode Audit|Enforce</code></b> (required) &middot; <code>-PackagePath</code> &middot; <code>-TargetOU</code> &middot; <code>-AuditGpoName</code> &middot; <code>-EnforceGpoName</code> &middot; <code>-TaskIntervalHours</code> &middot; <code>-NoConfirm</code></td></tr>
+<tr><td>3</td><td><code>3_GPO_set_mode.ps1</code></td><td>reference PAW</td><td>enables one link (Y/N)</td><td><b><code>-Mode Audit|Enforce|None</code></b> &middot; <code>-GpUpdate</code> &middot; <code>-TargetOU</code> &middot; GPO names &middot; <code>-NoConfirm</code></td></tr>
+<tr><td>4</td><td><code>4_GPO_validate_gpos.ps1</code></td><td>reference PAW</td><td>nothing</td><td><code>-Mode Audit|Enforce|Both</code> (none = both) &middot; <code>-TargetOU</code> &middot; GPO names</td></tr>
+<tr><td>5</td><td><code>5_GPO_validate_endpoint.ps1</code></td><td>reference PAW &rarr; PAWs</td><td>nothing</td><td><code>-ComputerName</code> (local without WinRM) &middot; <code>-ExpectedMode</code> (from the enabled link) &middot; <code>-BlockTestPattern</code> &middot; <code>-TargetOU</code> &middot; GPO names</td></tr>
+<tr><td>5_1</td><td><code>5_1_GPO_harvest_audit_events.ps1</code></td><td>reference PAW</td><td><code>Base-Audit-Merged.xml</code> or <code>Base-Enforce.xml</code> in <code>C:\WDAC\Source</code> (Y/N)</td><td><code>-Since LastBoot|AuditActivation</code> (<code>LastBoot</code>) &middot; <code>-StartTime</code> &middot; <code>-Level</code> (<code>FilePublisher</code>) &middot; <code>-Fallback</code> (<code>Hash</code>) &middot; <code>-ExcludedAppPattern</code> &middot; <code>-BaseXml</code> &middot; <code>-ReportOnly</code> &middot; <code>-NoConfirm</code> &middot; <code>-TargetOU</code> &middot; GPO names</td></tr>
+<tr><td>6</td><td><code>6_GPO_rollback.ps1</code></td><td>reference PAW / PAWs</td><td>rollback/removal (Y/N)</td><td><b><code>-Action DisableLinks|RemovePolicy|RemoveGpos</code></b> &middot; <code>-ComputerName</code> &middot; <code>-Force</code> &middot; <code>-NoConfirm</code> &middot; <code>-WhatIf</code></td></tr>
+<tr><td>&ndash;</td><td><code>Deploy-WDACPolicy.ps1</code></td><td>PAWs (run by the GPO)</td><td>raises the CodeIntegrity log; deploys the .cip with CiTool</td><td><code>-Mode</code> &middot; <code>-PayloadPath</code> &middot; <code>-NoConfirm</code> (always passed by the GPO)</td></tr>
+<tr><td>&ndash;</td><td><code>GPO-Settings.psd1</code>, <code>WDAC-GPO-Common.ps1</code>, <code>WDAC-Harvest.ps1</code>, <code>WDAC-Harvest-Worker.ps1</code>, <code>WDAC-Version.ps1</code>, <code>WDAC-Confirm.ps1</code></td><td colspan="3">settings and helpers (dot-sourced or started by the steps; you don't run them)</td></tr>
 </tbody></table></div>
 <h3>What each GPO contains</h3>
 <pre><code>\\&lt;domain&gt;\SYSVOL\&lt;domain&gt;\Policies\{GPO-GUID}\
   GPT.INI                                           computer version (kept equal to AD)
   Machine\Registry.pol                              SyncForegroundPolicy = 1 (always wait for the network)
   Machine\Scripts\scripts.ini                       [Startup] Deploy-WDACPolicy.ps1 -Mode &lt;Mode&gt; -NoConfirm
-  Machine\Scripts\Startup\WDAC\{POLICY-GUID}.cip    compiled policy (Audit vN / Enforce vN+1)
-  Machine\Scripts\Startup\WDAC\manifest.json        mode, versions, SHA-256, FilePath rules
+  Machine\Scripts\Startup\WDAC\{POLICY-GUID}.cip    compiled policy of that mode
+  Machine\Scripts\Startup\WDAC\manifest.json        mode, version, SHA-256, PolicyID label, CILogSizeMB, FilePath rules, options, AuditCheck (Enforce)
   Machine\Scripts\Startup\WDAC\Deploy-WDACPolicy.ps1
   Machine\Preferences\ScheduledTasks\ScheduledTasks.xml   WDAC-GPO-Deploy-&lt;Mode&gt; (SYSTEM, Replace, removePolicy=1)</code></pre>
 <h3>On each PAW</h3>
 <div class="tw"><table><thead><tr><th>Artifact</th><th>Path</th></tr></thead><tbody>
-<tr><td>Deploy log</td><td><code>C:\Windows\Logs\WDAC-GPO\Deploy-WDACPolicy.log</code></td></tr>
-<tr><td>State</td><td><code>C:\ProgramData\WDAC-GPO\state.json</code> (last run, result, versions, KMCI/UMCI)</td></tr>
+<tr><td>Deploy log</td><td><code>C:\Windows\Logs\WDAC-GPO\Deploy-WDACPolicy.log</code> (rotates at 2 MB)</td></tr>
+<tr><td>State</td><td><code>C:\ProgramData\WDAC-GPO\state.json</code> (last run, result, versions, KMCI/UMCI, <code>CILog</code> {WantMB, BeforeMB, AfterMB, Action})</td></tr>
 <tr><td>Active policy file</td><td><code>C:\Windows\System32\CodeIntegrity\CiPolicies\Active\{POLICY-GUID}.cip</code></td></tr>
 <tr><td>Scheduled task</td><td><code>\WDAC-GPO-Deploy-Audit</code> or <code>\WDAC-GPO-Deploy-Enforce</code></td></tr>
 <tr><td>Events (deploy script)</td><td>Application log, source <b>WDAC-GPO</b></td></tr>
 </tbody></table></div>
 <h3>Event IDs</h3>
 <div class="tw"><table><thead><tr><th>Log</th><th>ID</th><th>Meaning</th></tr></thead><tbody>
-<tr><td rowspan="5">Microsoft-Windows-CodeIntegrity/Operational</td><td>3076</td><td>Audit: the file <i>would</i> have been blocked</td></tr>
+<tr><td rowspan="5">Microsoft-Windows-CodeIntegrity/Operational</td><td>3076</td><td>Audit: the file <i>would</i> have been blocked (what <code>5_1</code> screens)</td></tr>
 <tr><td>3077</td><td>Enforce: the file <b>was blocked</b></td></tr>
-<tr><td>3089</td><td>Signature details for a 3076/3077 (signer, issuer, VerificationError); match them by ActivityID</td></tr>
+<tr><td>3089</td><td>Signature details for a 3076/3077 (signer, issuer, VerificationError); matched by ActivityID</td></tr>
 <tr><td>3033</td><td>The file didn't meet the required signing level (often appears alongside a 3077)</td></tr>
-<tr><td>3099</td><td>Policy refreshed and activated (shows name, id and status 0x0)</td></tr>
-<tr><td rowspan="5">Application, source WDAC-GPO</td><td>1000 / 1001 / 1002</td><td>Already current / deployed (old &rarr; new) / UMCI matches the mode</td></tr>
+<tr><td>3099</td><td>Policy refreshed and activated (shows name, id <code>GPO-AUDIT|ENFORCE-&lt;version&gt;</code> and status 0x0)</td></tr>
+<tr><td>Microsoft-Windows-AppLocker/MSI and Script</td><td>8028 / 8039</td><td>MSI or script / packaged app that the policy audits. <code>5_1</code> reports them and builds no rules.</td></tr>
+<tr><td rowspan="6">Application, source WDAC-GPO</td><td>1000 / 1001 / 1002</td><td>Already current / deployed (old &rarr; new) / UMCI matches the mode</td></tr>
+<tr><td>1003</td><td>CodeIntegrity log raised to <code>CILogSizeMB</code></td></tr>
 <tr><td>2001</td><td>A newer version is active: not downgrading</td></tr>
 <tr><td>2002 / 2003 / 2004</td><td>Another base policy active / not a workstation (skipped) / UMCI doesn't match the mode</td></tr>
-<tr><td>2005 / 2010</td><td>Manual run not confirmed / another run in progress</td></tr>
+<tr><td>2005 / 2006 / 2010</td><td>Manual run not confirmed / CodeIntegrity log NOT raised / another run in progress</td></tr>
 <tr><td>3000&ndash;3006</td><td>Errors: unexpected / no CiTool / mode mismatch / file missing / hash mismatch / CiTool failed / confirmation needed</td></tr>
 </tbody></table></div>
 <h3><code>Win32_DeviceGuard</code> values</h3>
@@ -648,7 +851,7 @@ UsermodeCodeIntegrityPolicyEnforcementStatus : 2</code></pre></li>
 </section>
 
 <!-- ============================================================ RESOURCES -->
-<section id="resources" class="p-verify"><h2><span class="chip">21</span>Resources</h2>
+<section id="resources" class="p-verify"><h2><span class="chip">13</span>Resources</h2>
 <div class="res">
 <div class="rcard p-stig"><h4>&#128737; DISA STIG</h4><ul>
 <li><a href="https://dl.dod.cyber.mil/wp-content/uploads/stigs/zip/U_MS_Windows_PAW_V3R3_STIG.zip">Microsoft Windows PAW STIG, V3R3 (DISA download, .zip)</a><span>V-243450 / WPAW-00-001050 and V-243451 / WPAW-00-001060, both CAT II. Open it in STIG Viewer for the full check and fix text.</span></li>
@@ -656,7 +859,7 @@ UsermodeCodeIntegrityPolicyEnforcementStatus : 2</code></pre></li>
 </ul></div>
 <div class="rcard p-prep"><h4>&#128218; App Control for Business: design</h4><ul>
 <li><a href="https://learn.microsoft.com/windows/security/application-security/application-control/app-control-for-business/appcontrol">App Control for Business overview</a></li>
-<li><a href="https://learn.microsoft.com/en-us/windows/security/application-security/application-control/app-control-for-business/design/select-types-of-rules-to-create">Policy rule options and file rule levels</a><span>Option 0 UMCI, option 3 Audit Mode, option 13 Managed Installer; FilePath rules and runtime protection</span></li>
+<li><a href="https://learn.microsoft.com/en-us/windows/security/application-security/application-control/app-control-for-business/design/select-types-of-rules-to-create">Policy rule options and file rule levels</a><span>Option 0 UMCI, option 3 Audit Mode, option 13 Managed Installer, option 18 runtime FilePath rule protection</span></li>
 <li><a href="https://learn.microsoft.com/en-us/windows/security/application-security/application-control/app-control-for-business/design/deploy-multiple-appcontrol-policies">Use multiple App Control policies</a><span>Why the GPOs ship a multiple-policy-format {GUID}.cip</span></li>
 <li><a href="https://learn.microsoft.com/en-us/windows/security/application-security/application-control/app-control-for-business/design/script-enforcement">Script enforcement</a></li>
 <li><a href="https://learn.microsoft.com/en-us/windows/security/application-security/application-control/app-control-for-business/feature-availability">Feature availability by Windows version</a></li>
@@ -675,21 +878,21 @@ UsermodeCodeIntegrityPolicyEnforcementStatus : 2</code></pre></li>
 <li><a href="https://learn.microsoft.com/en-us/windows/security/application-security/application-control/app-control-for-business/design/applications-that-can-bypass-appcontrol">Microsoft recommended block rules</a> &middot; <a href="https://learn.microsoft.com/en-us/windows/security/application-security/application-control/app-control-for-business/design/microsoft-recommended-driver-block-rules">driver block rules</a></li>
 </ul></div>
 <div class="rcard p-build"><h4>&#128736; Tools</h4><ul>
-<li><a href="https://webapp-wdac-wizard.azurewebsites.net/">App Control Policy Wizard</a><span>Create and edit base and supplemental policies (keep the PolicyID when you edit)</span></li>
+<li><a href="https://webapp-wdac-wizard.azurewebsites.net/">App Control Policy Wizard</a><span>Create and edit base policies (keep the PolicyID when you edit). In this flow <code>5_1</code> replaces the Wizard's conversion of audit events into rules.</span></li>
 <li><a href="https://learn.microsoft.com/en-us/windows/security/application-security/application-control/app-control-for-business/design/appcontrol-wizard-editing-policy">Editing a policy with the Wizard</a></li>
 <li><a href="https://learn.microsoft.com/en-us/windows/security/application-security/application-control/app-control-for-business/deployment/merge-appcontrol-policies">Merge App Control policies</a></li>
 </ul></div>
 <div class="rcard p-enforce"><h4>&#128193; This repository</h4><ul>
 <li><a href="https://github.com/dcodev1702/STIG-WDAC-WIN11-25H2">STIG-WDAC-WIN11-25H2 on GitHub</a></li>
-<li><a href="https://github.com/dcodev1702/STIG-WDAC-WIN11-25H2/blob/main/OCT_2026/GPO/README.md">OCT_2026/GPO/README.md</a><span>The full reference for the multi-policy GPO deployment: architecture, every check, proving-ground procedure</span></li>
-<li><a href="https://github.com/dcodev1702/STIG-WDAC-WIN11-25H2/tree/main/OCT_2026/GPO/scripts">OCT_2026/GPO/scripts</a><span>Steps 0&ndash;6, Deploy-WDACPolicy.ps1, GPO-Settings.psd1</span></li>
-<li><a href="https://github.com/dcodev1702/STIG-WDAC-WIN11-25H2/tree/main/OCT_2026/GPO/policy">OCT_2026/GPO/policy</a><span>Example policy kit + SHA256SUMS.txt</span></li>
+<li><a href="https://github.com/dcodev1702/STIG-WDAC-WIN11-25H2/blob/main/OCT_2026/GPO/README.md">OCT_2026/GPO/README.md</a><span>The full reference: architecture, every check, the screening, the tests and a proving-ground procedure</span></li>
+<li><a href="https://github.com/dcodev1702/STIG-WDAC-WIN11-25H2/tree/main/OCT_2026/GPO/scripts">OCT_2026/GPO/scripts</a><span>Steps 0&ndash;6 and 5_1, Deploy-WDACPolicy.ps1, GPO-Settings.psd1</span></li>
+<li><a href="https://github.com/dcodev1702/STIG-WDAC-WIN11-25H2/tree/main/OCT_2026/GPO/policy">OCT_2026/GPO/policy</a><span>The policy kit: Base-Audit.xml, PolicyGuid.txt, SHA256SUMS.txt</span></li>
 <li><a href="https://github.com/dcodev1702/STIG-WDAC-WIN11-25H2/blob/main/OCT_2026/scripts/7_DISA_STIG_CHECK.ps1">OCT_2026/scripts/7_DISA_STIG_CHECK.ps1</a><span>Formatted STIG report for V-243450 / V-243451</span></li>
 </ul></div>
 </div>
 </section>
 
-<footer>Microsoft Windows PAW STIG &middot; V-243450 (WPAW-00-001050) &middot; V-243451 (WPAW-00-001060). The example outputs come from a lab run of these scripts (domain skynet-home.local). Your names, versions and GUIDs will differ.</footer>
+<footer>Microsoft Windows PAW STIG &middot; V-243450 (WPAW-00-001050) &middot; V-243451 (WPAW-00-001060). Example outputs follow what the scripts print, trimmed, with example names (example.mil, PAW01). Your names, versions and counts will differ.</footer>
 <a class="top" href="#top" aria-label="Back to top">&uarr;</a>
 </div>
 <script>
@@ -706,7 +909,7 @@ UsermodeCodeIntegrityPolicyEnforcementStatus : 2</code></pre></li>
   });
   function fallback(t) { var a = document.createElement('textarea'); a.value = t; document.body.appendChild(a); a.select(); try { document.execCommand('copy'); } catch (e) {} document.body.removeChild(a); }
   // sign-off checklist: remembered in this browser only (optional)
-  var key = 'wdac-gpo-howto-checklist';
+  var key = 'wdac-gpo-howto-checklist-v2';
   var saved = {}; try { saved = JSON.parse(localStorage.getItem(key) || '{}') || {}; } catch (e) { saved = {}; }
   document.querySelectorAll('#checklist input[type=checkbox]').forEach(function (cb) {
     cb.checked = !!saved[cb.dataset.k];

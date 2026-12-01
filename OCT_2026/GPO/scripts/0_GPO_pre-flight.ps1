@@ -98,7 +98,7 @@ try {
         if ($Cfg.PublishedError) { Add-WdacResult $R 'WARN' 'Published packages' "could not read the GPOs: $($Cfg.PublishedError)" }
         foreach ($M in 'Audit', 'Enforce') {
             if (-not $Pub[$M]) { Add-WdacResult $R 'OK' "Published $M package" 'none yet'; continue }
-            Add-WdacResult $R $(if ($Pub[$M].Guid -ieq $Guid) { 'OK' } else { 'WARN' }) "Published $M package" "v$($Pub[$M].Version) of $($Pub[$M].Guid) in '$($Pub[$M].Name)'$(if ($Pub[$M].Guid -ine $Guid) { " - not PolicyGuid.txt ($Guid): the next step 2 -Mode $M replaces it" })"
+            Add-WdacResult $R $(if ($Pub[$M].Guid -ieq $Guid) { 'OK' } else { 'FAIL' }) "Published $M package" "v$($Pub[$M].Version) of $($Pub[$M].Guid) in '$($Pub[$M].Name)'$(if ($Pub[$M].Guid -ine $Guid) { " - not PolicyGuid.txt ($Guid): step 2 refuses to publish while a WDAC GPO carries another policy (devices would run both). Move the OU off that policy first (README 11.4), or point GPO-Settings.psd1 at the GPOs that carry $Guid" })"
         }
         $Plan = Get-WdacPackageVersions $Cfg $Guid $AuditXml 1
         Add-WdacResult $R 'OK' 'Next package version' "$($Plan.Versions[0]) - $($Plan.Basis); highest known v$($Plan.Highest) ($($Plan.Sources))"

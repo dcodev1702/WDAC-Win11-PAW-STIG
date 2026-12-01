@@ -7,7 +7,7 @@
 > **Why a script inside a GPO, and not the built-in setting?** Microsoft: *"Group Policy-based deployment of App Control for Business policies only supports single-policy format."* The built-in *Deploy App Control for Business* setting writes a legacy `SiPolicy.p7b`. Multiple-policy `{GUID}.cip` files must be deployed with `CiTool --update-policy` (Windows 11 22H2+). These GPOs carry the `.cip`, a manifest and the deployment script in their own SYSVOL folder, and run it as SYSTEM.
 
 > [!TIP]
-> **Step-by-step how-to:** [`docs/WDAC-GPO-Audit-to-Enforce-HowTo.html`](docs/WDAC-GPO-Audit-to-Enforce-HowTo.html) walks an admin from an approved policy to the **Enforce GPO linked and enabled**, with what each step should print and a sign-off checklist for **Microsoft Windows PAW STIG V-243450 (WPAW-00-001050) and V-243451 (WPAW-00-001060)**. GitHub shows HTML files as source: download the file (or clone the repo) and open it in a browser. *It walks the earlier two-package flow (both packages from `Base-Enforce.xml`, no `5_1` screening); for the current Audit → screen → Enforce order, follow this README (§4).*
+> **Step-by-step how-to:** [`docs/WDAC-GPO-Audit-to-Enforce-HowTo.html`](docs/WDAC-GPO-Audit-to-Enforce-HowTo.html) walks an admin from the policy kit through the Audit rounds and the `5_1` screening to the **Enforce GPO linked and enabled**, with what each step should print and a sign-off checklist for **Microsoft Windows PAW STIG V-243450 (WPAW-00-001050) and V-243451 (WPAW-00-001060)**. GitHub shows HTML files as source: clone the repo (or download the file) and open it in a browser; the diagrams show when the page sits next to `images/`.
 
 ---
 
@@ -158,13 +158,13 @@ All scripts are in `C:\WDAC\GPO\scripts\`. Each one writes a transcript and a PA
 |:---:|---|---|---|
 | 0 | `0_GPO_pre-flight.ps1` | nothing (read-only) | `GPO pre-flight: PASSED` |
 | 1 | `1_GPO_build_packages.ps1 -Mode Audit` | local files in `Packages\<stamp>\` | `Package build (Audit): PASSED` |
-| 2 | `2_GPO_create_gpos.ps1 -Mode Audit` | creates / updates the Audit GPO; links it **disabled** the first time (asks first) | `GPO create / update (Audit): PASSED` |
+| 2 | `2_GPO_create_gpos.ps1 -Mode Audit` | creates / updates the Audit GPO; links it **disabled** the first time (asks first) | `GPO create / update: PASSED` |
 | 4 | `4_GPO_validate_gpos.ps1 -Mode Audit` | nothing | `GPO validation (Audit): PASSED` |
 | 3 | `3_GPO_set_mode.ps1 -Mode Audit` | enables the Audit link (asks first) | `Set mode Audit: PASSED` |
 | 5 | `5_GPO_validate_endpoint.ps1` | nothing | `Endpoint validation (Audit): PASSED`; UMCI 1 |
 | 5_1 | `5_1_GPO_harvest_audit_events.ps1` | `C:\WDAC\Source\Base-Audit-Merged.xml` **or** `Base-Enforce.xml` (asks first) | *RULES BUILT* → next Audit round · *CLEAN* → Enforce |
 | 1 | `1_GPO_build_packages.ps1 -Mode Enforce` | local files in `Packages\<stamp>\` | `Package build (Enforce): PASSED`; *Audit before Enforce* OK |
-| 2 | `2_GPO_create_gpos.ps1 -Mode Enforce` | creates / updates the Enforce GPO (asks first) | `GPO create / update (Enforce): PASSED` |
+| 2 | `2_GPO_create_gpos.ps1 -Mode Enforce` | creates / updates the Enforce GPO (asks first) | `GPO create / update: PASSED` |
 | 4 | `4_GPO_validate_gpos.ps1` | nothing | `GPO validation: PASSED`; Audit < Enforce |
 | 3 | `3_GPO_set_mode.ps1 -Mode Enforce` | switches to the Enforce link (asks first) | `Set mode Enforce: PASSED` |
 | 5 | `5_GPO_validate_endpoint.ps1 -BlockTestPattern <regex>` | nothing | `Endpoint validation (Enforce): PASSED`; **STIG 2 / 2** |
@@ -210,7 +210,7 @@ Set-Location C:\WDAC\GPO\scripts
 | `Base-Audit.xml` portability | OK. FAIL prints the `Remove-CIPolicyRule` fix. |
 | FilePath rule folders on this PAW (same image as the endpoints) | `N of N rule folder(s) admin-only - option 18 present: …`. A missing or user-writable folder is a WARN. |
 | `Base-Audit-Merged.xml`, `Base-Enforce.xml`, last harvest | reported (written later by `5_1`); a file of another policy GUID is a WARN |
-| Published Audit / Enforce packages | version and GUID, or *none yet* |
+| Published Audit / Enforce packages | version and GUID, or *none yet*. Another GUID than `PolicyGuid.txt` is a **FAIL**: step 2 would refuse to publish (§11.4). |
 | Next package version | e.g. *"2026.12.1.2 - today …; highest known v2026.12.1.1 (source XML, this device's active policy, earlier packages, 0 published GPO payload(s))"* |
 | This PAW's active policy | a published package version, or WARN; any **other** active base policy is a WARN (it intersects) |
 | STIG | `2 / 2` once enforced; WARN while the PAW runs Audit (expected during the screening rounds) |
@@ -424,6 +424,17 @@ To enforce again, screen (`5_1`) and build a new Enforce package (§10); it is a
 - **Add:** move the computer account into the target OU, then reboot or run `gpupdate /target:computer /force`. It gets whichever mode is enabled.
 - **Remove from scope:** moving a computer out of the OU stops future updates, and GPP removes the task. **The policy stays on the device** until you remove it (§12).
 
+### 11.4 Move an OU to Another Policy GUID
+
+The endpoint script never removes a policy, so publishing a package with a **new** GUID into GPOs that carried an **old** one would leave devices running both base policies, which intersect. Step 2 therefore **stops** while either WDAC GPO carries another GUID, and step 0 FAILs its *Published … package* row. Move the OU in this order (each step asks Y/N):
+
+1. `.\6_GPO_rollback.ps1 -Action DisableLinks` — the OU goes to mode *None*; devices keep the old policy for now.
+2. `.\6_GPO_rollback.ps1 -Action RemovePolicy -ComputerName <every device in the OU>` — removes the old GUID (read from the GPO manifest) with CiTool, immediately.
+3. `.\6_GPO_rollback.ps1 -Action RemoveGpos` — deletes the old pair.
+4. Run the flow from §4 with the new kit: step 2 creates fresh GPOs.
+
+If another GPO pair already carries the new GUID, point `AuditGpoName` / `EnforceGpoName` in `GPO-Settings.psd1` at that pair instead, and retire the old pair with the same three actions (run with the old pair's names).
+
 ---
 
 ## 12. Rollback and Removal (Step 6)
@@ -466,11 +477,11 @@ Both tests run elevated, in Windows PowerShell 5.1 or PowerShell 7, and write on
 
 | Test | Windows PowerShell 5.1 | PowerShell 7 |
 |---|---|---|
-| Portability | 136 checks: 119 OK, 17 INFO, **0 FAIL** | 136 checks: 119 OK, 17 INFO, **0 FAIL** |
+| Portability | 137 checks: 120 OK, 17 INFO, **0 FAIL** | 137 checks: 120 OK, 17 INFO, **0 FAIL** |
 | Harvest | 46 checks: 42 OK, 4 INFO, **0 FAIL** | 46 checks: 42 OK, 4 INFO, **0 FAIL** |
 
 - Both simulated enclaves built Audit `2026.12.1.2` and Enforce `2026.12.1.4` from the kit, with **byte-identical** `.cip` files (Audit `632ABACD…`, Enforce `358DE059…`). The Audit package kept all 12 kit options and the Enforce package 11 (Audit Mode off); **option 18 stayed in both**.
-- Refused with nothing changed: the other enclave's OU, a container, identical GPO names, a publish without confirmation, a user-profile rule, Enforce without `Base-Enforce.xml`, Enforce without a screening, and `5_1` on a device that doesn't run the published package.
+- Refused with nothing changed: the other enclave's OU, a container, identical GPO names, a publish without confirmation, a user-profile rule, Enforce without `Base-Enforce.xml`, Enforce without a screening, `5_1` on a device that doesn't run the published package, and a publish into a GPO that carries another policy GUID (step 0 FAILs that row).
 - The harvest built 16 rules for 8 files (3 from the file on disk, 3 from event hashes, 1 kept blocked by a deny rule, 1 excluded), kept every base rule and option, named no user, and the CLEAN screening produced `Base-Enforce.xml` with the same rules. 93 real 3076 events of this PAW parsed.
 - The real domain's GPOs, links and active policies were identical before and after.
 - The INFO rows show what the checks report on this PAW: `C:\admin` is writable by *Authenticated Users* (with option 18 that rule **is** honored — fix it in the image, §3.2), five FilePath rule folders don't exist on this PAW, and its CodeIntegrity log was still 100 MB (the endpoint script raises it with the first package).
@@ -501,6 +512,7 @@ The earlier two-package flow was proven this way in the lab in October 2026: a f
 | Step 1: **WARN** *Base-Audit-Merged.xml exists but no harvest record … produced it* | The file was copied or edited by hand | Use it deliberately with `-AuditXml`, or run `5_1` again |
 | Step 1 Audit: **WARN** *rule(s) of the published Audit … are not in this source* | The source lost rules (e.g. the kit base after harvest rounds) | Build from `Base-Audit-Merged.xml` or `-AuditXml` with the full rule set |
 | Step 1 / 2 / 3: **STOP** *Enforce v… is not above the published Audit v…* | A new Audit round was published after the Enforce package | Screen it (`5_1`) and build a new Enforce package |
+| Step 2: **STOP** *"'…' publishes policy {old} … two base policies intersect"* / step 0: **FAIL** *Published … package … not PolicyGuid.txt* | The WDAC GPOs carry another policy GUID than the kit | Move the OU off the old policy, or point the settings at the GPOs that carry the kit's GUID (§11.4) |
 | Step 4: **WARN** *Version order* | Between rounds the Audit package is newer than the last Enforce package | Expected while the OU is in Audit. A **FAIL** means the Enforce link is enabled: rebuild Enforce first. |
 | `5_1`: **STOP** *this device does not run the published Audit package* | The PAW hasn't applied the published version yet, or isn't in the OU | `gpupdate /target:computer /force`, wait ~2 min, check step 5, then reboot and run `5_1` |
 | `5_1`: **STOP** *… PolicyGuid.txt says …* | `C:\WDAC\Source` holds another policy's kit | Copy the right kit (§3.2) |

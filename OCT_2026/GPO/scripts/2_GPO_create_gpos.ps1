@@ -69,6 +69,9 @@ try {
     # Confirm before anything in the domain changes: an enabled link delivers the new version to every device in the OU
     $LinkNow = @((Get-GPInheritance -Target $OU -Server $Domain.PDC).GpoLinks | Where-Object { $_.DisplayName -eq $Name }) | Select-Object -First 1
     $Pub = Get-WdacPublishedPackage $Cfg $Domain $Mode
+    # A different policy GUID in this GPO: the endpoint script never removes a policy, so devices would keep the old base policy
+    # AND add this one - two base policies intersect (a file must pass both). Move the OU off the old policy first.
+    if ($Pub -and $Pub.Guid -ine $Base.PolicyGuid) { throw "STOP: '$Name' publishes policy $($Pub.Guid) (v$($Pub.Version)), this package is policy $($Base.PolicyGuid). Devices would keep $($Pub.Guid) and add $($Base.PolicyGuid): two base policies intersect. Move the OU off the old policy first (README 11.4: 6_GPO_rollback.ps1 -Action DisableLinks, -Action RemovePolicy on every device, -Action RemoveGpos), or point GPO-Settings.psd1 at the GPOs that carry $($Base.PolicyGuid). Nothing was changed." }
     Confirm-WdacChange -NoConfirm:$NoConfirm -Action "publish $Mode v$Version to '$Name'$(if ($Pub) { " (replaces v$($Pub.Version))" })" -Detail @(
         "Target OU: $OU - from $($Cfg.TargetOUFrom) (a link that does not exist yet is created DISABLED)",
         "GPO names: $(Format-WdacGpoNames $Cfg) - only '$Name' is created or updated",
