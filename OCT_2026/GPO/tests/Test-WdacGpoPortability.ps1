@@ -6,11 +6,15 @@
 #   - the real GPOs, OU links and active App Control policies are snapshotted before and after and must be identical.
 #   .\Test-WdacGpoPortability.ps1                     # kit = ..\policy, scripts = ..\scripts
 #   .\Test-WdacGpoPortability.ps1 -KitPath D:\kit     # a kit copied into an enclave
-# What it proves for the kit (Base-Audit.xml, Base-Audit-Merged.xml, Base-Enforce.xml, PolicyGuid.txt, SHA256SUMS.txt):
-#   1. Kit: hashes, one GUID, modes, Audit-Merged = Enforce except Audit Mode, every XML compiles, no user-profile rule.
-#   2. Helpers: portability gate, OU-in-domain check, GPO paths per domain, FilePath folder check.
-#   3. Steps 0, 1, 2, 4, 3 (and the new step 5 rows) run unchanged in two domains with different names and OUs: identical policy
-#      content, each domain's own SYSVOL paths and OU links only. In one domain TargetOU and the GPO names are empty: the OU is
+# What it proves for the kit (Base-Audit.xml, PolicyGuid.txt, SHA256SUMS.txt):
+#   1. Kit: hashes, one GUID, Audit Mode ON, the XML compiles, no user-profile rule; its options (option 18 included) survive.
+#   2. Helpers: portability gate, OU-in-domain check, GPO paths per domain, FilePath folder check and its option-18 wording,
+#      rule comparison of identical policies (empty, not a 1-item array).
+#   3. In two domains with different names and OUs, unchanged: 0; 1 -Mode Audit, 2 -Mode Audit, 4 -Mode Audit, 3 Audit; a second
+#      Audit build keeps every published rule; 5_1 stops (this device does not run the simulated package) and writes nothing;
+#      1 -Mode Enforce without a screening is refused; with a clean harvest record and Base-Enforce.xml = the published Audit
+#      policy minus Audit Mode it builds; 2 -Mode Enforce, 4, 3 Enforce, 4 (and the step 5 rows). Identical policy content in both
+#      domains, each domain's own SYSVOL paths and OU links only. In one domain TargetOU and the GPO names are empty: the OU is
 #      this computer's and the GPOs are named after it. In the other both are set in the settings file (computer in another OU)
 #      and win. -TargetOU typed without quotes works. A TargetOU of the other domain or a container, identical GPO names, a
 #      publish without confirmation and a policy with a user-profile rule are refused with nothing changed.
@@ -34,7 +38,7 @@ function Get-WdacRealState([string]$OU) {
     return , $Lines.ToArray()
 }
 
-# Kit Base-Enforce.xml plus one extra allow rule (FilePath in a named user profile, or a hash rule whose FriendlyName names one)
+# Kit Base-Audit.xml plus one extra allow rule (FilePath in a named user profile, or a hash rule whose FriendlyName names one)
 function New-WdacTestXml([string]$Source, [string]$Dest, [string]$FilePath, [string]$FriendlyName) {
     $NsUri = 'urn:schemas-microsoft-com:sipolicy'
     $D = New-Object System.Xml.XmlDocument; $D.Load($Source)
@@ -69,9 +73,9 @@ $Started = $false
 try {
     # ------------------------------------------------------------ preconditions (nothing is created before they pass)
     if (-not ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { throw 'STOP: run elevated - the GPO scripts refuse to start otherwise. Nothing was changed.' }
-    $KitFiles = 'Base-Audit.xml', 'Base-Audit-Merged.xml', 'Base-Enforce.xml', 'PolicyGuid.txt'
+    $KitFiles = 'Base-Audit.xml', 'PolicyGuid.txt'
     foreach ($F in $KitFiles + 'SHA256SUMS.txt') { if (-not (Test-Path -LiteralPath (Join-Path $KitPath $F))) { throw "STOP: kit file $F not found in $KitPath. Nothing was changed." } }
-    foreach ($F in '0_GPO_pre-flight.ps1', '1_GPO_build_packages.ps1', '2_GPO_create_gpos.ps1', '3_GPO_set_mode.ps1', '4_GPO_validate_gpos.ps1', '5_GPO_validate_endpoint.ps1', 'WDAC-GPO-Common.ps1', 'GPO-Settings.psd1') {
+    foreach ($F in '0_GPO_pre-flight.ps1', '1_GPO_build_packages.ps1', '2_GPO_create_gpos.ps1', '3_GPO_set_mode.ps1', '4_GPO_validate_gpos.ps1', '5_GPO_validate_endpoint.ps1', '5_1_GPO_harvest_audit_events.ps1', 'WDAC-Harvest.ps1', 'WDAC-GPO-Common.ps1', 'GPO-Settings.psd1') {
         if (-not (Test-Path -LiteralPath (Join-Path $ScriptsPath $F))) { throw "STOP: $F not found in $ScriptsPath. Nothing was changed." }
     }
     if ($PSVersionTable.PSEdition -eq 'Core') {
@@ -96,28 +100,20 @@ try {
         $H = (Get-FileHash -LiteralPath (Join-Path $KitPath $F) -Algorithm SHA256).Hash
         Assert-That ($Sums[$F] -eq $H) "Kit hash $F" $(if ($Sums[$F] -eq $H) { $H } else { "$H - SHA256SUMS.txt says '$($Sums[$F])'" })
     }
-    $KitEnforce = Join-Path $KitPath 'Base-Enforce.xml'
-    $KitEnforceHash = (Get-FileHash -LiteralPath $KitEnforce -Algorithm SHA256).Hash
+    $KitAudit = Join-Path $KitPath 'Base-Audit.xml'
+    $KitAuditHash = (Get-FileHash -LiteralPath $KitAudit -Algorithm SHA256).Hash
     $Guid = (Get-Content -LiteralPath (Join-Path $KitPath 'PolicyGuid.txt') -Raw).Trim()
     Assert-That ($Guid -match '^\{[0-9A-Fa-f]{8}-([0-9A-Fa-f]{4}-){3}[0-9A-Fa-f]{12}\}$') 'Kit PolicyGuid.txt' $Guid
-    $Docs = @{}
-    foreach ($F in 'Base-Audit.xml', 'Base-Audit-Merged.xml', 'Base-Enforce.xml') {
-        $X = Join-Path $KitPath $F
-        $D = New-Object System.Xml.XmlDocument; $D.Load($X); $Docs[$F] = $D; $S = $D.SiPolicy
-        $AuditOn = @($S.Rules.Rule.Option) -contains 'Enabled:Audit Mode'
-        Assert-That ($S.PolicyID -ieq $Guid -and $S.BasePolicyID -ieq $Guid -and $S.PolicyType -eq 'Base Policy') "Kit $F identity" "v$($S.VersionEx), PolicyID = BasePolicyID = PolicyGuid.txt, $($S.PolicyType)"
-        Assert-That ($AuditOn -eq ($F -ne 'Base-Enforce.xml')) "Kit $F mode" "Audit Mode $(if ($AuditOn) { 'ON' } else { 'OFF' })"
-        foreach ($Row in (Get-WdacPortabilityFindings $X)) { Assert-That ($Row.Status -eq 'OK') "Kit $($Row.Check)" $Row.Detail }
-        $Cip = Join-Path $WorkRoot ("kit-" + [IO.Path]::GetFileNameWithoutExtension($F) + '.cip')
-        ConvertFrom-CIPolicy -XmlFilePath $X -BinaryFilePath $Cip | Out-Null
-        $Bytes = [IO.File]::ReadAllBytes($Cip)
-        Assert-That ($Bytes.Length -gt 0) "Kit $F compiles" "$($Bytes.Length) bytes"
-    }
-    $OA = @($Docs['Base-Audit-Merged.xml'].SiPolicy.Rules.Rule.Option); $OE = @($Docs['Base-Enforce.xml'].SiPolicy.Rules.Rule.Option)
-    $OnlyA = @($OA | Where-Object { $OE -notcontains $_ }); $OnlyE = @($OE | Where-Object { $OA -notcontains $_ })
-    $Ns = New-Object System.Xml.XmlNamespaceManager $Docs['Base-Enforce.xml'].NameTable; $Ns.AddNamespace('s', 'urn:schemas-microsoft-com:sipolicy')
-    $Differ = @('EKUs', 'FileRules', 'Signers', 'SigningScenarios', 'UpdatePolicySigners', 'CiSigners' | Where-Object { $Docs['Base-Audit-Merged.xml'].SelectSingleNode("/s:SiPolicy/s:$_", $Ns).OuterXml -cne $Docs['Base-Enforce.xml'].SelectSingleNode("/s:SiPolicy/s:$_", $Ns).OuterXml })
-    Assert-That ($OnlyA.Count -eq 1 -and $OnlyA[0] -eq 'Enabled:Audit Mode' -and $OnlyE.Count -eq 0 -and $Differ.Count -eq 0) 'Kit Audit-Merged = Enforce except Audit Mode' "only in Audit-Merged: $($OnlyA -join ', '); only in Enforce: $(if ($OnlyE) { $OnlyE -join ', ' } else { '(none)' }); rule sections that differ: $(if ($Differ) { $Differ -join ', ' } else { '(none)' })"
+    $D = New-Object System.Xml.XmlDocument; $D.Load($KitAudit); $S = $D.SiPolicy
+    $KitOptions = Get-WdacPolicyOptions $KitAudit
+    Assert-That ($S.PolicyID -ieq $Guid -and $S.BasePolicyID -ieq $Guid -and $S.PolicyType -eq 'Base Policy') 'Kit Base-Audit.xml identity' "v$($S.VersionEx), PolicyID = BasePolicyID = PolicyGuid.txt, $($S.PolicyType)"
+    Assert-That ($KitOptions -contains 'Enabled:Audit Mode') 'Kit Base-Audit.xml mode' "options: $($KitOptions -join ', ')"
+    Add-TestResult 'OK' 'Kit option 18' $(if (Test-WdacFilePathProtectionOff $KitOptions) { "present ($WdacOption18): every step must keep it" } else { 'absent: runtime FilePath rule protection ON' })
+    foreach ($Row in (Get-WdacPortabilityFindings $KitAudit)) { Assert-That ($Row.Status -eq 'OK') "Kit $($Row.Check)" $Row.Detail }
+    $Cip = Join-Path $WorkRoot 'kit-Base-Audit.cip'
+    ConvertFrom-CIPolicy -XmlFilePath $KitAudit -BinaryFilePath $Cip | Out-Null
+    $Bytes = [IO.File]::ReadAllBytes($Cip)
+    Assert-That ($Bytes.Length -gt 0) 'Kit Base-Audit.xml compiles' "$($Bytes.Length) bytes"
 
     # ------------------------------------------------------------ 2. helpers
     $Dom2 = [pscustomobject]@{ DnsRoot = 'enclave2.example'; DN = 'DC=enclave2,DC=example'; PDC = 'dc01.enclave2.example'; NetBIOS = 'ENCLAVE2' }
@@ -140,8 +136,8 @@ try {
     Assert-That ($P.SysvolDomain -eq '\\enclave2.example\SysVol\enclave2.example\Policies\{11111111-2222-3333-4444-555555555555}' -and $P.SysvolPdc -like '\\dc01.enclave2.example\SYSVOL\enclave2.example\Policies\*' -and $P.AdPath -like '*,CN=Policies,CN=System,DC=enclave2,DC=example') 'GPO paths follow the domain' "$($P.SysvolDomain) | $($P.AdPath)"
     $NegRule = Join-Path $WorkRoot 'negative-user-profile-rule.xml'
     $NegText = Join-Path $WorkRoot 'negative-user-profile-text.xml'
-    New-WdacTestXml $KitEnforce $NegRule '%OSDRIVE%\Users\testuser.TESTDOM\AppData\Local\Tool\*' 'portability test rule'
-    New-WdacTestXml $KitEnforce $NegText '' 'C:\Users\testuser.TESTDOM\Downloads\tool.exe Hash Sha256'
+    New-WdacTestXml $KitAudit $NegRule '%OSDRIVE%\Users\testuser.TESTDOM\AppData\Local\Tool\*' 'portability test rule'
+    New-WdacTestXml $KitAudit $NegText '' 'C:\Users\testuser.TESTDOM\Downloads\tool.exe Hash Sha256'
     $F1 = Get-WdacPortabilityFindings $NegRule
     Assert-That (@($F1 | Where-Object { $_.Status -eq 'FAIL' -and $_.Detail -match 'ID_ALLOW_PORTABILITY_TEST' -and $_.Detail -match "'testuser\.TESTDOM'" -and $_.Detail -match 'Remove-CIPolicyRule' }).Count -eq 1) 'Gate: FilePath rule in a user profile = FAIL' ((@($F1) | ForEach-Object { "[$($_.Status)] $($_.Check)" }) -join '; ')
     $F2 = Get-WdacPortabilityFindings $NegText
@@ -153,6 +149,14 @@ try {
     Assert-That ($WR -and $WR.Exists -and @($WR.Writers).Count -gt 0) 'Folder check: user-writable folder reported' "$($WR.Folder) writers: $(@($WR.Writers) -join '; ')"
     $MS = $Folders | Where-Object { $_.Folder -eq (Join-Path $WorkRoot 'missing') }
     Assert-That ($MS -and -not $MS.Exists) 'Folder check: missing folder reported' "$($MS.Folder) exists=$($MS.Exists)"
+    # The same user-writable folder means opposite things with and without option 18
+    $On = New-WdacResults; Add-WdacFolderCheckResults $On @($WR) 'T'
+    $Off = New-WdacResults; Add-WdacFolderCheckResults $Off @($WR) 'T' -ProtectionOff
+    $RowOn = $On | Where-Object { $_.Check -eq 'T FilePath folder' } | Select-Object -First 1; $RowOff = $Off | Where-Object { $_.Check -eq 'T FilePath folder' } | Select-Object -First 1
+    Assert-That ($RowOn.Status -eq 'WARN' -and $RowOn.Detail -match 'ignores the rule' -and $RowOff.Status -eq 'WARN' -and $RowOff.Detail -match 'IS honored' -and $RowOff.Detail -match [regex]::Escape($WdacOption18)) 'Folder check wording follows option 18' "without 18: ...$($RowOn.Detail.Substring([math]::Max(0, $RowOn.Detail.IndexOf(' - ')))) | with 18: ...$($RowOff.Detail.Substring([math]::Max(0, $RowOff.Detail.IndexOf(' and '))))"
+    # Helpers that return one array object: comparing a policy with itself gives an EMPTY list (not a 1-item array)
+    $Same = Get-WdacMissingRules $KitAudit $KitAudit
+    Assert-That ($Same.Count -eq 0 -and @($Same | Where-Object { $_ }).Count -eq 0) 'Rule comparison of identical policies' "$($Same.Count) difference(s)"
 
     # ------------------------------------------------------------ 3. two simulated enclaves
     $Settings = Import-PowerShellDataFile -LiteralPath (Join-Path $ScriptsPath 'GPO-Settings.psd1')
@@ -257,7 +261,8 @@ try {
     Get-ChildItem -LiteralPath $ScriptsPath -File | Copy-Item -Destination $Blank -Force
     @('@{', "    TargetOU = ''", "    AuditGpoName = 'Same Name'", "    EnforceGpoName = 'Same Name'", "    PolicyNamePrefix = 'PAW-WDAC-GPO'", "    WdacRoot = '$(Join-Path $WorkRoot 'same-wdac')'", "    GpoRoot = '$BlankGpoRoot'", '}') | Set-Content -LiteralPath (Join-Path $Blank 'GPO-Settings.psd1') -Encoding ASCII
     foreach ($Step in '0_GPO_pre-flight.ps1', '1_GPO_build_packages.ps1', '2_GPO_create_gpos.ps1') {
-        $Msg = try { & (Join-Path $Blank $Step) *>&1 | Out-Null; '(did not stop)' } catch { $_.Exception.Message }
+        $StepArgs = if ($Step -eq '0_GPO_pre-flight.ps1') { @{} } else { @{ Mode = 'Audit' } }
+        $Msg = try { & (Join-Path $Blank $Step) @StepArgs *>&1 | Out-Null; '(did not stop)' } catch { $_.Exception.Message }
         Assert-That ($Msg -like 'STOP: AuditGpoName and EnforceGpoName are both*' -and -not (Test-Path -LiteralPath $BlankGpoRoot)) "Same GPO names: $Step stops" "$Msg | nothing created: $(-not (Test-Path -LiteralPath $BlankGpoRoot))"
     }
 
@@ -273,13 +278,44 @@ try {
     )
     $Q = { param($Value) "'" + ("$Value" -replace "'", "''") + "'" }
     $Built = @{}
+    $Operator = [Security.Principal.WindowsIdentity]::GetCurrent().Name   # not $Me: variable names ignore case and $ME is the Enforce manifest
+    # What step 2 published for one mode: startup script + task, OU link, payload hashes, and only this domain's names
+    $CheckPublished = {
+        param($E, [string]$Mode, [string]$WantSourceHash, $Other)
+        $K = $E.Key; $Name = $E.Gpo[$Mode]
+        $G = $Global:WdacSim.Gpos[$Name]
+        if (-not $G) { Assert-That $false "$K step 2 $Mode GPO" "'$Name' was not created"; return }
+        $Id = '{' + $G.Id.ToString().ToUpper() + '}'
+        $Dir = Join-Path $Global:WdacSim.SysvolPolicies $Id
+        $Unc = "\\$($E.DnsRoot)\SysVol\$($E.DnsRoot)\Policies\$Id\Machine\Scripts\Startup\WDAC\Deploy-WDACPolicy.ps1"
+        $Ini = [IO.File]::ReadAllText((Join-Path $Dir 'Machine\Scripts\scripts.ini'))
+        $T = New-Object System.Xml.XmlDocument; $T.Load((Join-Path $Dir 'Machine\Preferences\ScheduledTasks\ScheduledTasks.xml'))
+        $Task = $T.ScheduledTasks.TaskV2.Properties.Task
+        $Want = "-File `"$Unc`" -Mode $Mode -NoConfirm"
+        Assert-That ($Ini.Contains($Want) -and "$($Task.Actions.Exec.Arguments)".Contains($Want)) "$K step 2 $Mode startup script + task" $Unc
+        $L = @($Global:WdacSim.Links | Where-Object { $_.DisplayName -eq $Name })
+        Assert-That ($L.Count -eq 1 -and $L[0].Target -eq $E.OU) "$K step 2 $Mode link" "'$Name' -> $($L[0].Target) enabled=$($L[0].Enabled)"
+        $PM = Read-WdacManifest (Join-Path $Dir 'Machine\Scripts\Startup\WDAC')
+        $HashOk = @($PM.Policies | Where-Object { (Get-FileHash -LiteralPath (Join-Path $Dir "Machine\Scripts\Startup\WDAC\$($_.File)") -Algorithm SHA256).Hash -ne $_.Sha256 }).Count -eq 0
+        Assert-That ($HashOk -and $PM.SourceXmlSha256 -eq $WantSourceHash -and $PM.Mode -eq $Mode -and [int]$PM.CILogSizeMB -ge 20) "$K step 2 $Mode payload" "manifest $Mode, hashes match, source SHA-256 $($PM.SourceXmlSha256), CILogSizeMB $($PM.CILogSizeMB)"
+        # What the endpoints of THIS domain read: only this domain's names - nothing from the real domain this test runs in, the
+        # operator's profile, or the other enclave. BuiltBy / BuiltOn / SourceXml / PolicyXml and the task Author record the
+        # operator and the build paths on the reference device - expected, not a dependency.
+        $Json = $PM | Select-Object -Property * -ExcludeProperty BuiltBy, BuiltOn, SourceXml, PolicyXml | ConvertTo-Json -Depth 6
+        $Cips = (@($PM.Policies) | ForEach-Object { $B = [IO.File]::ReadAllBytes((Join-Path $Dir "Machine\Scripts\Startup\WDAC\$($_.File)")); [Text.Encoding]::Unicode.GetString($B) + [Text.Encoding]::ASCII.GetString($B) }) -join ''
+        $Text = $Ini + "$($Task.Actions.Exec.Arguments)" + "$($Task.RegistrationInfo.Description)" + $Json + $Cips
+        $Names = @([regex]::Escape($BuildDomain.DnsRoot), ('(?<![A-Za-z0-9])' + [regex]::Escape($BuildDomain.NetBIOS) + '(?![A-Za-z0-9])'), [regex]::Escape("\Users\$env:USERNAME"), [regex]::Escape($Other.DnsRoot), [regex]::Escape($Other.DN))
+        $Leak = @($Names | Where-Object { $Text -match "(?i)$_" })
+        Assert-That ($Leak.Count -eq 0) "$K step 2 $Mode only this domain's names" $(if ($Leak) { "found: $($Leak -join ', ')" } else { "SYSVOL payload, startup script, task and .cip name $($E.DnsRoot) only - not $($BuildDomain.DnsRoot), its NetBIOS name, the operator's profile or $($Other.DnsRoot)" })
+        Assert-That ($PM.BuiltBy -eq $Operator -and $Task.RegistrationInfo.Author -eq $Operator) "$K step 2 $Mode operator recorded" "BuiltBy / task Author = $Operator (whoever runs the build in that enclave)"
+    }
     foreach ($E in $Enclaves) {
         $K = $E.Key
         $Other = $Enclaves | Where-Object { $_.Key -ne $K } | Select-Object -First 1
         $Root = Join-Path $WorkRoot $K
         $Src = Join-Path $Root 'WDAC\Source'; $GpoRoot = Join-Path $Root 'GPO'; $Scr = Join-Path $Root 'scripts'
         New-Item -Path $Src, $GpoRoot, $Scr -ItemType Directory -Force | Out-Null
-        foreach ($F in $KitFiles) { Copy-Item -LiteralPath (Join-Path $KitPath $F) -Destination $Src -Force }
+        foreach ($F in $KitFiles + 'SHA256SUMS.txt') { Copy-Item -LiteralPath (Join-Path $KitPath $F) -Destination $Src -Force }
         Get-ChildItem -LiteralPath $ScriptsPath -File | Copy-Item -Destination $Scr -Force
         @(
             '@{'
@@ -311,10 +347,13 @@ try {
         Assert-That ($Row.Status -eq 'OK' -and "$($Row.Detail)" -like "* - $($E.OU) (from $($E.From)*") "$K step 0 target OU ($($E.From))" "$($Row.Detail)"
         $Row = $S0.Rows | Where-Object { $_.Check -eq 'GPO names' } | Select-Object -First 1
         Assert-That ($Row.Status -eq 'OK' -and "$($Row.Detail)" -eq "'$($E.Gpo.Audit)' / '$($E.Gpo.Enforce)' (from $($E.GpoFrom))") "$K step 0 GPO names ($($E.GpoFrom))" "$($Row.Detail)"
-        $Row = $S0.Rows | Where-Object { $_.Check -eq 'Base-Enforce.xml portability' } | Select-Object -First 1
+        $Row = $S0.Rows | Where-Object { $_.Check -eq 'Base-Audit.xml portability' } | Select-Object -First 1
         Assert-That ($Row.Status -eq 'OK') "$K step 0 portability gate" "$($Row.Detail)"
+        $Row = $S0.Rows | Where-Object { $_.Check -eq 'Kit baseline' } | Select-Object -First 1
+        Assert-That ($Row.Status -eq 'OK') "$K step 0 kit hash" "$($Row.Detail)"
         $Row = $S0.Rows | Where-Object { $_.Check -eq 'This device FilePath folders' } | Select-Object -First 1
-        Assert-That ([bool]$Row) "$K step 0 FilePath folder check ran" "[$($Row.Status)] $($Row.Detail)"
+        $Want18 = Test-WdacFilePathProtectionOff $KitOptions
+        Assert-That ([bool]$Row -and (("$($Row.Detail)" -match 'option 18 present') -eq $Want18)) "$K step 0 FilePath folder check ran" "[$($Row.Status)] $($Row.Detail)"
         if ($K -eq $Enclaves[0].Key) { foreach ($W in @($S0.Rows | Where-Object { $_.Status -eq 'WARN' })) { Add-TestResult 'INFO' "$K step 0 warning" "$($W.Check): $($W.Detail)" } }
         $SN = Invoke-WdacStep (Join-Path $Scr '0_GPO_pre-flight.ps1') @{ TargetOU = $Other.OU }
         $Row = $SN.Rows | Where-Object { $_.Check -eq 'Target OU' } | Select-Object -First 1
@@ -327,94 +366,123 @@ try {
         $Row = $SC.Rows | Where-Object { $_.Check -eq 'Target OU' } | Select-Object -First 1
         Assert-That ($SC.ExitCode -eq 1 -and $Row.Status -eq 'FAIL' -and "$($Row.Detail)" -like '*is not an organizational unit*') "$K step 0 refuses a container" "exit $($SC.ExitCode): $($Row.Detail)"
 
-        # step 1: build from the kit, then refuse a policy with a user-profile rule
-        $S1 = Invoke-WdacStep (Join-Path $Scr '1_GPO_build_packages.ps1')
-        Assert-That ($S1.ExitCode -eq 0 -and -not (Format-Fails $S1)) "$K step 1 build" "exit $($S1.ExitCode)$(if (Format-Fails $S1) { '; FAIL: ' + (Format-Fails $S1) })"
-        $Pkg = (Get-Content -LiteralPath (Join-Path $GpoRoot 'Packages\latest.txt') -Raw).Trim()
-        $MA = Read-WdacManifest (Join-Path $Pkg 'Audit'); $ME = Read-WdacManifest (Join-Path $Pkg 'Enforce')
-        $VA = ($MA.Policies | Where-Object { $_.Type -eq 'Base' } | Select-Object -First 1).Version; $VE = ($ME.Policies | Where-Object { $_.Type -eq 'Base' } | Select-Object -First 1).Version
-        Assert-That ($MA.SourceXmlSha256 -eq $KitEnforceHash -and $ME.SourceXmlSha256 -eq $KitEnforceHash -and [version]$VE -gt [version]$VA) "$K step 1 packages built from the kit" "Audit v$VA / Enforce v$VE, source SHA-256 $($ME.SourceXmlSha256)"
-        $WantRules = (Get-WdacFilePathRules $KitEnforce) -join '|'
-        Assert-That ((@($ME.FilePathRules) -join '|') -eq $WantRules -and (@($MA.FilePathRules) -join '|') -eq $WantRules) "$K step 1 manifest FilePathRules" "$(@($ME.FilePathRules).Count) FilePath rule(s) recorded"
-        $Built[$K] = [pscustomobject]@{ Pkg = $Pkg; VA = $VA; VE = $VE }
+        # step 1 -Mode Audit: build from the kit (its options, option 18 included, are kept), then refuse a user-profile rule
+        $S1 = Invoke-WdacStep (Join-Path $Scr '1_GPO_build_packages.ps1') @{ Mode = 'Audit' }
+        Assert-That ($S1.ExitCode -eq 0 -and -not (Format-Fails $S1)) "$K step 1 Audit build" "exit $($S1.ExitCode)$(if (Format-Fails $S1) { '; FAIL: ' + (Format-Fails $S1) })"
+        $PtrA = Join-Path $GpoRoot 'Packages\latest-Audit.txt'; $PtrE = Join-Path $GpoRoot 'Packages\latest-Enforce.txt'
+        $PkgA = (Get-Content -LiteralPath $PtrA -Raw).Trim()
+        $MA = Read-WdacManifest (Join-Path $PkgA 'Audit')
+        $VA = ($MA.Policies | Where-Object { $_.Type -eq 'Base' } | Select-Object -First 1).Version
+        Assert-That ($MA.Mode -eq 'Audit' -and $MA.SourceXmlSha256 -eq $KitAuditHash -and $MA.PolicyIdLabel -eq "GPO-AUDIT-$VA" -and (Test-Path -LiteralPath $MA.PolicyXml)) "$K step 1 Audit package from the kit" "v$VA, label $($MA.PolicyIdLabel), source SHA-256 $($MA.SourceXmlSha256), PolicyXml kept"
+        $PkgOptions = Get-WdacPolicyOptions $MA.PolicyXml
+        $Lost = @($KitOptions | Where-Object { $PkgOptions -notcontains $_ }); $Extra = @($PkgOptions | Where-Object { $KitOptions -notcontains $_ })
+        Assert-That ($Lost.Count -eq 0 -and $Extra.Count -eq 0 -and (@($MA.Options) -join '|') -eq ($PkgOptions -join '|')) "$K step 1 Audit options = kit options" "$($PkgOptions.Count) option(s); lost: $(if ($Lost) { $Lost -join ', ' } else { '(none)' }); added: $(if ($Extra) { $Extra -join ', ' } else { '(none)' }); recorded in the manifest"
+        $WantRules = (Get-WdacFilePathRules $KitAudit) -join '|'
+        Assert-That ((@($MA.FilePathRules) -join '|') -eq $WantRules) "$K step 1 manifest FilePathRules" "$(@($MA.FilePathRules).Count) FilePath rule(s) recorded"
         $Before = @(Get-ChildItem -LiteralPath (Join-Path $GpoRoot 'Packages') -Directory | ForEach-Object { $_.Name })
-        $SB = Invoke-WdacStep (Join-Path $Scr '1_GPO_build_packages.ps1') @{ EnforceXml = $NegRule }
+        $SB = Invoke-WdacStep (Join-Path $Scr '1_GPO_build_packages.ps1') @{ Mode = 'Audit'; AuditXml = $NegRule }
         $New = @(Get-ChildItem -LiteralPath (Join-Path $GpoRoot 'Packages') -Directory | Where-Object { $Before -notcontains $_.Name })
         $NewCip = @($New | ForEach-Object { Get-ChildItem -LiteralPath $_.FullName -Recurse -Filter '*.cip' -File })
         $Gate = $SB.Rows | Where-Object { $_.Check -like '*user-profile rules' } | Select-Object -First 1
-        $Latest = (Get-Content -LiteralPath (Join-Path $GpoRoot 'Packages\latest.txt') -Raw).Trim()
-        Assert-That ($SB.ExitCode -eq 1 -and $Gate.Status -eq 'FAIL' -and $NewCip.Count -eq 0 -and $Latest -eq $Pkg) "$K step 1 refuses a user-profile rule" "exit $($SB.ExitCode), $($NewCip.Count) .cip compiled, latest.txt unchanged=$($Latest -eq $Pkg): $($Gate.Detail)"
+        $Latest = (Get-Content -LiteralPath $PtrA -Raw).Trim()
+        Assert-That ($SB.ExitCode -eq 1 -and $Gate.Status -eq 'FAIL' -and $NewCip.Count -eq 0 -and $Latest -eq $PkgA) "$K step 1 refuses a user-profile rule" "exit $($SB.ExitCode), $($NewCip.Count) .cip compiled, latest-Audit.txt unchanged=$($Latest -eq $PkgA): $($Gate.Detail)"
+        $SE0 = Invoke-WdacStep (Join-Path $Scr '1_GPO_build_packages.ps1') @{ Mode = 'Enforce' }
+        Assert-That ($SE0.ExitCode -eq 1 -and -not (Test-Path -LiteralPath $PtrE)) "$K step 1 Enforce without Base-Enforce.xml stops" "exit $($SE0.ExitCode): $(Format-Fails $SE0)"
 
-        # step 2: refused without confirmation (Read-Host answers N / non-interactive), then published with -NoConfirm
-        $S2N = Invoke-WdacStep (Join-Path $Scr '2_GPO_create_gpos.ps1')
+        # step 2 -Mode Audit: refused without confirmation (Read-Host answers N / non-interactive), then published with -NoConfirm
+        $S2N = Invoke-WdacStep (Join-Path $Scr '2_GPO_create_gpos.ps1') @{ Mode = 'Audit' }
         Assert-That ($S2N.ExitCode -eq 1 -and $Global:WdacSim.Gpos.Count -eq 0 -and $Global:WdacSim.Links.Count -eq 0 -and $Global:WdacSim.Calls.Count -eq 0) "$K step 2 without confirmation changes nothing" "exit $($S2N.ExitCode), GPOs $($Global:WdacSim.Gpos.Count), links $($Global:WdacSim.Links.Count): $(Format-Fails $S2N)"
-        $S2 = Invoke-WdacStep (Join-Path $Scr '2_GPO_create_gpos.ps1') @{ NoConfirm = $true }
-        Assert-That ($S2.ExitCode -eq 0 -and -not (Format-Fails $S2)) "$K step 2 publish" "exit $($S2.ExitCode); $($Global:WdacSim.Calls.Count) simulated AD/GPO change(s)$(if (Format-Fails $S2) { '; FAIL: ' + (Format-Fails $S2) })"
+        $S2 = Invoke-WdacStep (Join-Path $Scr '2_GPO_create_gpos.ps1') @{ Mode = 'Audit'; NoConfirm = $true }
+        Assert-That ($S2.ExitCode -eq 0 -and -not (Format-Fails $S2) -and -not $Global:WdacSim.Gpos[$E.Gpo.Enforce]) "$K step 2 Audit publish" "exit $($S2.ExitCode); $($Global:WdacSim.Calls.Count) simulated AD/GPO change(s); Enforce GPO created: $([bool]$Global:WdacSim.Gpos[$E.Gpo.Enforce])$(if (Format-Fails $S2) { '; FAIL: ' + (Format-Fails $S2) })"
         $Row = $S2.Rows | Where-Object { $_.Check -eq 'Inputs' } | Select-Object -First 1
         Assert-That ("$($Row.Detail)" -like "*| OU $($E.OU) ($($E.From)*" -and "$($Row.Detail)" -like "*| GPOs '$($E.Gpo.Audit)' / '$($E.Gpo.Enforce)' (from $($E.GpoFrom))") "$K step 2 target OU and GPO names" "$($Row.Detail)"
-        $Me = [Security.Principal.WindowsIdentity]::GetCurrent().Name
-        foreach ($Mode in 'Audit', 'Enforce') {
-            $Name = $E.Gpo[$Mode]
-            $G = $Global:WdacSim.Gpos[$Name]
-            if (-not $G) { Assert-That $false "$K step 2 $Mode GPO" "'$Name' was not created"; continue }
-            $Id = '{' + $G.Id.ToString().ToUpper() + '}'
-            $Dir = Join-Path $Global:WdacSim.SysvolPolicies $Id
-            $Unc = "\\$($E.DnsRoot)\SysVol\$($E.DnsRoot)\Policies\$Id\Machine\Scripts\Startup\WDAC\Deploy-WDACPolicy.ps1"
-            $Ini = [IO.File]::ReadAllText((Join-Path $Dir 'Machine\Scripts\scripts.ini'))
-            $T = New-Object System.Xml.XmlDocument; $T.Load((Join-Path $Dir 'Machine\Preferences\ScheduledTasks\ScheduledTasks.xml'))
-            $Task = $T.ScheduledTasks.TaskV2.Properties.Task
-            $Want = "-File `"$Unc`" -Mode $Mode -NoConfirm"
-            Assert-That ($Ini.Contains($Want) -and "$($Task.Actions.Exec.Arguments)".Contains($Want)) "$K step 2 $Mode startup script + task" $Unc
-            $L = @($Global:WdacSim.Links | Where-Object { $_.DisplayName -eq $Name })
-            Assert-That ($L.Count -eq 1 -and $L[0].Target -eq $E.OU -and -not $L[0].Enabled) "$K step 2 $Mode link" "'$Name' -> $($L[0].Target) enabled=$($L[0].Enabled)"
-            $PM = Read-WdacManifest (Join-Path $Dir 'Machine\Scripts\Startup\WDAC')
-            $HashOk = @($PM.Policies | Where-Object { (Get-FileHash -LiteralPath (Join-Path $Dir "Machine\Scripts\Startup\WDAC\$($_.File)") -Algorithm SHA256).Hash -ne $_.Sha256 }).Count -eq 0
-            Assert-That ($HashOk -and $PM.SourceXmlSha256 -eq $KitEnforceHash -and $PM.Mode -eq $Mode) "$K step 2 $Mode payload" "manifest $Mode, hashes match, source = kit Base-Enforce.xml"
-            # What the endpoints of THIS domain read: only this domain's names - nothing from the real domain this test runs in,
-            # the operator's profile, or the other enclave. BuiltBy / BuiltOn / SourceXml and the task Author record the operator and
-            # build path - expected, not a dependency.
-            $Json = $PM | Select-Object -Property * -ExcludeProperty BuiltBy, BuiltOn, SourceXml | ConvertTo-Json -Depth 6
-            $Cips = (@($PM.Policies) | ForEach-Object { $B = [IO.File]::ReadAllBytes((Join-Path $Dir "Machine\Scripts\Startup\WDAC\$($_.File)")); [Text.Encoding]::Unicode.GetString($B) + [Text.Encoding]::ASCII.GetString($B) }) -join ''
-            $Text = $Ini + "$($Task.Actions.Exec.Arguments)" + "$($Task.RegistrationInfo.Description)" + $Json + $Cips
-            $Names = @([regex]::Escape($BuildDomain.DnsRoot), ('(?<![A-Za-z0-9])' + [regex]::Escape($BuildDomain.NetBIOS) + '(?![A-Za-z0-9])'), [regex]::Escape("\Users\$env:USERNAME"), [regex]::Escape($Other.DnsRoot), [regex]::Escape($Other.DN))
-            $Leak = @($Names | Where-Object { $Text -match "(?i)$_" })
-            Assert-That ($Leak.Count -eq 0) "$K step 2 $Mode only this domain's names" $(if ($Leak) { "found: $($Leak -join ', ')" } else { "SYSVOL payload, startup script, task and .cip name $($E.DnsRoot) only - not $($BuildDomain.DnsRoot), its NetBIOS name, the operator's profile or $($Other.DnsRoot)" })
-            Assert-That ($PM.BuiltBy -eq $Me -and $Task.RegistrationInfo.Author -eq $Me) "$K step 2 $Mode operator recorded" "BuiltBy / task Author = $Me (whoever runs the build in that enclave)"
+        & $CheckPublished $E 'Audit' $KitAuditHash $Other
+
+        # steps 4 and 3 for Audit
+        $S4 = Invoke-WdacStep (Join-Path $Scr '4_GPO_validate_gpos.ps1') @{ Mode = 'Audit' }
+        $Row = $S4.Rows | Where-Object { $_.Check -eq 'Active mode for the OU' } | Select-Object -First 1
+        Assert-That ($S4.ExitCode -eq 0 -and -not (Format-Fails $S4) -and $Row.Detail -eq 'None') "$K step 4 -Mode Audit (link disabled)" "exit $($S4.ExitCode), active mode $($Row.Detail)$(if (Format-Fails $S4) { '; FAIL: ' + (Format-Fails $S4) })"
+        $S3 = Invoke-WdacStep (Join-Path $Scr '3_GPO_set_mode.ps1') @{ Mode = 'Audit'; NoConfirm = $true }
+        $On = @($Global:WdacSim.Links | Where-Object { $_.Enabled } | ForEach-Object { $_.DisplayName })
+        Assert-That ($S3.ExitCode -eq 0 -and $On.Count -eq 1 -and $On[0] -eq $E.Gpo.Audit) "$K step 3 mode Audit" "exit $($S3.ExitCode), enabled link: $($On -join ', ')$(if (Format-Fails $S3) { '; FAIL: ' + (Format-Fails $S3) })"
+        $S4 = Invoke-WdacStep (Join-Path $Scr '4_GPO_validate_gpos.ps1') @{ Mode = 'Audit' }
+        $Row = $S4.Rows | Where-Object { $_.Check -eq 'Active mode for the OU' } | Select-Object -First 1
+        Assert-That ($S4.ExitCode -eq 0 -and -not (Format-Fails $S4) -and $Row.Detail -eq 'Audit') "$K step 4 -Mode Audit (Audit active)" "exit $($S4.ExitCode), active mode $($Row.Detail)$(if (Format-Fails $S4) { '; FAIL: ' + (Format-Fails $S4) })"
+
+        # A second Audit build (the next harvest round) keeps every rule of the published Audit package
+        $S1B = Invoke-WdacStep (Join-Path $Scr '1_GPO_build_packages.ps1') @{ Mode = 'Audit' }
+        $Row = $S1B.Rows | Where-Object { $_.Check -eq 'Rules of the published Audit' } | Select-Object -First 1
+        Assert-That ($S1B.ExitCode -eq 0 -and $Row.Status -eq 'OK') "$K step 1 second Audit build keeps the published rules" "exit $($S1B.ExitCode): [$($Row.Status)] $($Row.Detail)"
+
+        # 5_1 on a device that does not run the published (simulated) Audit package: STOP, nothing written
+        if ($K -eq $Enclaves[0].Key) {
+            $SrcState = { (Get-ChildItem -LiteralPath $Src -File | Sort-Object Name | ForEach-Object { "$($_.Name)=$((Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash)" }) -join ';' }
+            $SrcBefore = & $SrcState
+            $S51 = Invoke-WdacStep (Join-Path $Scr '5_1_GPO_harvest_audit_events.ps1') @{ NoConfirm = $true }
+            $Stop = $S51.Rows | Where-Object { $_.Status -eq 'FAIL' } | Select-Object -First 1
+            $Wrote = (& $SrcState) -ne $SrcBefore -or (Test-Path -LiteralPath (Join-Path $GpoRoot 'Harvest\latest.json'))
+            Assert-That ($S51.ExitCode -eq 1 -and "$($Stop.Detail)" -like '*does not run the published Audit package*' -and -not $Wrote) "$K step 5_1 stops on a device without the package" "exit $($S51.ExitCode), Source or latest.json changed: $Wrote - $($Stop.Detail)"
         }
 
-        # steps 4 and 3: validate, then Audit -> Enforce, validating after each switch
+        # Enforce: Base-Enforce.xml = the published Audit policy with Audit Mode OFF (what 5_1 writes after a CLEAN screening)
+        $EnforceXml = Join-Path $Src 'Base-Enforce.xml'
+        Copy-Item -LiteralPath $MA.PolicyXml -Destination $EnforceXml -Force
+        Set-RuleOption -FilePath $EnforceXml -Option 3 -Delete
+        $EnforceHash = (Get-FileHash -LiteralPath $EnforceXml -Algorithm SHA256).Hash
+        $SE1 = Invoke-WdacStep (Join-Path $Scr '1_GPO_build_packages.ps1') @{ Mode = 'Enforce' }
+        $Warn = @($SE1.Rows | Where-Object { $_.Check -eq 'Audit before Enforce' -and $_.Status -eq 'WARN' })
+        Assert-That ($SE1.ExitCode -eq 1 -and $Warn.Count -ge 1 -and -not (Test-Path -LiteralPath $PtrE)) "$K step 1 Enforce without a screening is refused" "exit $($SE1.ExitCode); $(if ($Warn) { $Warn[0].Detail })"
+        # A clean harvest record of the published Audit version, as 5_1 writes it
+        $HRoot = Join-Path $GpoRoot 'Harvest'; New-Item -Path $HRoot -ItemType Directory -Force | Out-Null
+        [ordered]@{ Stamp = 'portability-test'; Result = 'Clean'; PolicyGuid = $Guid; AuditPackage = [ordered]@{ Gpo = $E.Gpo.Audit; Version = "$VA"; PolicyIdLabel = $MA.PolicyIdLabel; PolicyXml = $MA.PolicyXml }; Window = [ordered]@{ Since = 'LastBoot'; Start = (Get-Date).ToString('o') }; Outputs = [ordered]@{ EnforceSha256 = $EnforceHash } } | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $HRoot 'latest.json') -Encoding UTF8
+        $SE = Invoke-WdacStep (Join-Path $Scr '1_GPO_build_packages.ps1') @{ Mode = 'Enforce' }
+        $Row = $SE.Rows | Where-Object { $_.Check -eq 'Audit before Enforce' } | Select-Object -First 1
+        Assert-That ($SE.ExitCode -eq 0 -and -not (Format-Fails $SE) -and $Row.Status -eq 'OK' -and "$($Row.Detail)" -like '*identical to the published Audit*') "$K step 1 Enforce build (screened)" "exit $($SE.ExitCode): $($Row.Detail)$(if (Format-Fails $SE) { '; FAIL: ' + (Format-Fails $SE) })"
+        $PkgE = (Get-Content -LiteralPath $PtrE -Raw).Trim()
+        $ME = Read-WdacManifest (Join-Path $PkgE 'Enforce')
+        $VE = ($ME.Policies | Where-Object { $_.Type -eq 'Base' } | Select-Object -First 1).Version
+        $EOptions = Get-WdacPolicyOptions $ME.PolicyXml
+        $WantE = @($KitOptions | Where-Object { $_ -ne 'Enabled:Audit Mode' })
+        Assert-That ([version]$VE -gt [version]$VA -and ($EOptions -join '|') -eq ($WantE -join '|') -and $ME.AuditCheck.Confirmed -eq $false) "$K step 1 Enforce options = kit options minus Audit Mode" "Enforce v$VE above Audit v$VA; $($EOptions.Count) option(s)$(if (Test-WdacFilePathProtectionOff $EOptions) { ', option 18 kept' }); confirmed at a prompt: $($ME.AuditCheck.Confirmed)"
+
+        # step 2 -Mode Enforce, step 4 (both), then step 3 Enforce and step 4 again
+        $S2E = Invoke-WdacStep (Join-Path $Scr '2_GPO_create_gpos.ps1') @{ Mode = 'Enforce'; NoConfirm = $true }
+        Assert-That ($S2E.ExitCode -eq 0 -and -not (Format-Fails $S2E)) "$K step 2 Enforce publish" "exit $($S2E.ExitCode)$(if (Format-Fails $S2E) { '; FAIL: ' + (Format-Fails $S2E) })"
+        & $CheckPublished $E 'Enforce' $EnforceHash $Other
+        $S4 = Invoke-WdacStep (Join-Path $Scr '4_GPO_validate_gpos.ps1')
+        $Row = $S4.Rows | Where-Object { $_.Check -eq 'Version order' } | Select-Object -First 1
+        Assert-That ($S4.ExitCode -eq 0 -and -not (Format-Fails $S4) -and $Row.Status -eq 'OK') "$K step 4 both GPOs (Audit active)" "exit $($S4.ExitCode), $($Row.Detail)$(if (Format-Fails $S4) { '; FAIL: ' + (Format-Fails $S4) })"
+        $S3 = Invoke-WdacStep (Join-Path $Scr '3_GPO_set_mode.ps1') @{ Mode = 'Enforce'; NoConfirm = $true }
+        $On = @($Global:WdacSim.Links | Where-Object { $_.Enabled } | ForEach-Object { $_.DisplayName })
+        Assert-That ($S3.ExitCode -eq 0 -and $On.Count -eq 1 -and $On[0] -eq $E.Gpo.Enforce) "$K step 3 mode Enforce" "exit $($S3.ExitCode), enabled link: $($On -join ', ')$(if (Format-Fails $S3) { '; FAIL: ' + (Format-Fails $S3) })"
         $S4 = Invoke-WdacStep (Join-Path $Scr '4_GPO_validate_gpos.ps1')
         $Row = $S4.Rows | Where-Object { $_.Check -eq 'Active mode for the OU' } | Select-Object -First 1
-        Assert-That ($S4.ExitCode -eq 0 -and -not (Format-Fails $S4) -and $Row.Detail -eq 'None') "$K step 4 validate (links disabled)" "exit $($S4.ExitCode), active mode $($Row.Detail)$(if (Format-Fails $S4) { '; FAIL: ' + (Format-Fails $S4) })"
-        foreach ($Mode in 'Audit', 'Enforce') {
-            $S3 = Invoke-WdacStep (Join-Path $Scr '3_GPO_set_mode.ps1') @{ Mode = $Mode; NoConfirm = $true }
-            $On = @($Global:WdacSim.Links | Where-Object { $_.Enabled } | ForEach-Object { $_.DisplayName })
-            Assert-That ($S3.ExitCode -eq 0 -and $On.Count -eq 1 -and $On[0] -eq $E.Gpo[$Mode]) "$K step 3 mode $Mode" "exit $($S3.ExitCode), enabled link: $($On -join ', ')$(if (Format-Fails $S3) { '; FAIL: ' + (Format-Fails $S3) })"
-            $S4 = Invoke-WdacStep (Join-Path $Scr '4_GPO_validate_gpos.ps1')
-            $Row = $S4.Rows | Where-Object { $_.Check -eq 'Active mode for the OU' } | Select-Object -First 1
-            Assert-That ($S4.ExitCode -eq 0 -and $Row.Detail -eq $Mode) "$K step 4 validate ($Mode)" "exit $($S4.ExitCode), active mode $($Row.Detail)$(if (Format-Fails $S4) { '; FAIL: ' + (Format-Fails $S4) })"
-        }
+        Assert-That ($S4.ExitCode -eq 0 -and -not (Format-Fails $S4) -and $Row.Detail -eq 'Enforce') "$K step 4 validate (Enforce)" "exit $($S4.ExitCode), active mode $($Row.Detail)$(if (Format-Fails $S4) { '; FAIL: ' + (Format-Fails $S4) })"
+        $Built[$K] = [pscustomobject]@{ PkgA = $PkgA; PkgE = $PkgE; VA = $VA; VE = $VE }
 
-        # step 5 (first enclave): the new FilePath rows, from the published manifest, probed on this computer. Its other checks
-        # FAIL by design here - nothing was deployed from a simulated domain - so only the new rows are asserted.
+        # step 5 (first enclave): the FilePath rows (from the published manifest, probed on this computer) and the log-size row.
+        # Its other checks FAIL by design here - nothing was deployed from a simulated domain - so only those rows are asserted.
         if ($K -eq $Enclaves[0].Key) {
             $S5 = Invoke-WdacStep (Join-Path $Scr '5_GPO_validate_endpoint.ps1') @{ ExpectedMode = 'Enforce' }
             $Sum = $S5.Rows | Where-Object { $_.Check -eq "$env:COMPUTERNAME FilePath folders" } | Select-Object -First 1
-            Assert-That ([bool]$Sum) "$K step 5 FilePath folder rows" "[$($Sum.Status)] $($Sum.Detail)"
+            Assert-That ([bool]$Sum -and (("$($Sum.Detail)" -match 'option 18 present') -eq $Want18)) "$K step 5 FilePath folder rows" "[$($Sum.Status)] $($Sum.Detail)"
             foreach ($W in @($S5.Rows | Where-Object { $_.Check -eq "$env:COMPUTERNAME FilePath folder" })) { Add-TestResult 'INFO' "$K step 5 FilePath folder" $W.Detail }
+            $Log = $S5.Rows | Where-Object { $_.Check -eq "$env:COMPUTERNAME CodeIntegrity log" } | Select-Object -First 1
+            if ($Log) { Add-TestResult 'INFO' "$K step 5 CodeIntegrity log" "[$($Log.Status)] $($Log.Detail)" }
         }
     }
 
     # ------------------------------------------------------------ cross-enclave: the same policy everywhere
     $A = $Built[$Enclaves[0].Key]; $B = $Built[$Enclaves[1].Key]
     foreach ($Mode in 'Audit', 'Enforce') {
-        $XA = Get-ChildItem -LiteralPath (Join-Path $A.Pkg 'xml') -Filter "$($Settings['PolicyNamePrefix'])-${Mode}_v*.xml" | Select-Object -First 1
-        $XB = Get-ChildItem -LiteralPath (Join-Path $B.Pkg 'xml') -Filter "$($Settings['PolicyNamePrefix'])-${Mode}_v*.xml" | Select-Object -First 1
+        $PA = if ($Mode -eq 'Audit') { $A.PkgA } else { $A.PkgE }; $PB = if ($Mode -eq 'Audit') { $B.PkgA } else { $B.PkgE }
+        $XA = Get-ChildItem -LiteralPath (Join-Path $PA 'xml') -Filter "$($Settings['PolicyNamePrefix'])-${Mode}_v*.xml" | Select-Object -First 1
+        $XB = Get-ChildItem -LiteralPath (Join-Path $PB 'xml') -Filter "$($Settings['PolicyNamePrefix'])-${Mode}_v*.xml" | Select-Object -First 1
         $DA = New-Object System.Xml.XmlDocument; $DA.Load($XA.FullName); $DB = New-Object System.Xml.XmlDocument; $DB.Load($XB.FullName)
         $N2 = New-Object System.Xml.XmlNamespaceManager $DA.NameTable; $N2.AddNamespace('s', 'urn:schemas-microsoft-com:sipolicy')
         $Diff = @('Rules', 'EKUs', 'FileRules', 'Signers', 'SigningScenarios', 'UpdatePolicySigners', 'CiSigners' | Where-Object { $DA.SelectSingleNode("/s:SiPolicy/s:$_", $N2).OuterXml -cne $DB.SelectSingleNode("/s:SiPolicy/s:$_", $N2).OuterXml })
         Assert-That ($Diff.Count -eq 0 -and $DA.SiPolicy.PolicyID -eq $DB.SiPolicy.PolicyID) "Both enclaves: identical $Mode policy" "same GUID $($DA.SiPolicy.PolicyID), options and rules; $($Enclaves[0].Key) v$($DA.SiPolicy.VersionEx), $($Enclaves[1].Key) v$($DB.SiPolicy.VersionEx)$(if ($Diff) { '; differ: ' + ($Diff -join ', ') })"
-        $HA = (Get-FileHash -LiteralPath (Join-Path $A.Pkg "$Mode\$Guid.cip") -Algorithm SHA256).Hash; $HB = (Get-FileHash -LiteralPath (Join-Path $B.Pkg "$Mode\$Guid.cip") -Algorithm SHA256).Hash
+        $HA = (Get-FileHash -LiteralPath (Join-Path $PA "$Mode\$Guid.cip") -Algorithm SHA256).Hash; $HB = (Get-FileHash -LiteralPath (Join-Path $PB "$Mode\$Guid.cip") -Algorithm SHA256).Hash
         if ($DA.SiPolicy.VersionEx -eq $DB.SiPolicy.VersionEx) { Add-TestResult $(if ($HA -eq $HB) { 'OK' } else { 'WARN' }) "Both enclaves: $Mode .cip" $(if ($HA -eq $HB) { "byte-identical (same version): SHA-256 $HA" } else { "same version but different binaries: $HA / $HB" }) }
     }
 

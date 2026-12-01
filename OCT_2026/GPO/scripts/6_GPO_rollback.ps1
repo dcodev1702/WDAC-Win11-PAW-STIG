@@ -4,7 +4,8 @@
 #   -Action RemovePolicy   CiTool --remove-policy for the GPO policy GUID on -ComputerName (default: this computer).
 #                          Refuses while a WDAC GPO link is enabled (the GPO would redeploy it) unless -Force.
 #   -Action RemoveGpos     unlinks and deletes both GPOs (devices keep their policy; run RemovePolicy as well to clear them).
-# To go back to AUDIT on enforced devices without removing anything, publish a new package pair instead (1_ + 2_ + 3_ -Mode Audit).
+# To go back to AUDIT on enforced devices without removing anything, publish a new Audit package instead: 3_GPO_set_mode.ps1
+# -Mode Audit, then 1_GPO_build_packages.ps1 -Mode Audit and 2_GPO_create_gpos.ps1 -Mode Audit (a version above the enforced one).
 [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
 param(
     [Parameter(Mandatory)][ValidateSet('DisableLinks', 'RemovePolicy', 'RemoveGpos')][string]$Action,

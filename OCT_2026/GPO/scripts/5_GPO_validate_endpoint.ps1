@@ -99,8 +99,14 @@ try {
         Add-WdacResult $R $(if ($Mine -and $Mine[0].LastResult -eq 0) { 'OK' } elseif ($Mine) { 'WARN' } else { 'FAIL' }) "$C scheduled task" $(if ($Mine) { "$($Mine[0].Name) $($Mine[0].State), last run $($Mine[0].LastRun) result $($Mine[0].LastResult), next $($Mine[0].NextRun)" } else { "WDAC-GPO-Deploy-$ExpectedMode not present (run gpupdate /target:computer /force)" })
         if ($Other) { Add-WdacResult $R 'WARN' "$C other-mode task" "$($Other.Name -join ', ') still present (removed at the next policy refresh)" }
         Add-WdacResult $R $(if ($X.State -and $X.State.Result -in 'Deployed', 'NoChange') { 'OK' } else { 'WARN' }) "$C last deployment run" $(if ($X.State) { "$($X.State.LastRun) mode $($X.State.Mode): $($X.State.Result); " + ((@($X.State.Policies) | ForEach-Object { "$($_.Name) $($_.Action) $($_.Before) -> $($_.After)" }) -join '; ') } else { 'no state.json yet' })
+        # The endpoint script records the CodeIntegrity log size it set (raised to the manifest's CILogSizeMB, never lowered)
+        if ($X.State -and $X.State.PSObject.Properties.Name -contains 'CILog') {
+            $L = $X.State.CILog; $LOk = ([double]$L.AfterMB -ge [double]$L.WantMB)
+            Add-WdacResult $R $(if ($LOk) { 'OK' } else { 'WARN' }) "$C CodeIntegrity log" "$($L.AfterMB) MB at the last run (CILogSizeMB $($L.WantMB); $($L.Action))$(if (-not $LOk) { ' - 5_1 may miss 3076 events of a busy boot; see event 2006 in the Application log' })"
+        }
+        elseif ($X.State) { Add-WdacResult $R 'WARN' "$C CodeIntegrity log" 'state.json has no CILog record - the endpoint ran a Deploy-WDACPolicy.ps1 from before the log-size step; publish a new package (1 and 2)' }
         $P = $X.Policy
-        $VerOk = ($P -and $P.IsEnforced -and $P.VersionString -eq $Base.Version)
+        $VerOk =($P -and $P.IsEnforced -and $P.VersionString -eq $Base.Version)
         Add-WdacResult $R $(if ($VerOk) { 'OK' } else { 'FAIL' }) "$C active policy" $(if ($P) { "$($P.FriendlyName) {$($P.PolicyID)} v$($P.VersionString) active=$($P.IsEnforced) authorized=$($P.IsAuthorized) (GPO package v$($Base.Version))" } else { 'policy not present' })
         Add-WdacResult $R $(if ($X.CipOnDisk) { 'OK' } else { 'FAIL' }) "$C .cip on disk" "CiPolicies\Active\$($Base.PolicyGuid).cip present=$($X.CipOnDisk)"
         Add-WdacResult $R $(if ($X.Ev3099) { 'OK' } else { 'WARN' }) "$C Event 3099" $(if ($X.Ev3099) { $X.Ev3099 -join '' } else { "none since $($X.Since)" })
@@ -109,20 +115,22 @@ try {
         Add-WdacResult $R $(if ($StigOk) { 'OK' } else { 'FAIL' }) "$C Win32_DeviceGuard" "$(Format-WdacStig $X.KMCI $X.UMCI) - $(if ($ExpectedMode -eq 'Enforce') { if ($StigOk) { 'both PASS' } else { 'expected 2 (ENFORCING) for both' } } else { 'user mode 1 (AUDIT) expected in Audit mode: V-243451 stays open until Enforce' })"
         $Expected = @($X.BlockedFiles | Where-Object { $BlockTestPattern -and $_ -match $BlockTestPattern })
         $Unexpected = @($X.BlockedFiles | Where-Object { -not ($BlockTestPattern -and $_ -match $BlockTestPattern) })
-        Add-WdacResult $R $(if ($ExpectedMode -eq 'Audit' -or $Unexpected.Count -eq 0) { 'OK' } else { 'WARN' }) "$C events since $($X.Since)" "3076 (would block) = $($X.Count3076), 3077 (blocked) = $($X.Count3077)$(if ($ExpectedMode -eq 'Audit' -and $X.Count3076) { ' - review with C:\WDAC\config\scripts\Export-CIEventEvidence.ps1 before enforcing' })"
+        Add-WdacResult $R $(if ($ExpectedMode -eq 'Audit' -or $Unexpected.Count -eq 0) { 'OK' } else { 'WARN' }) "$C events since $($X.Since)" "3076 (would block) = $($X.Count3076), 3077 (blocked) = $($X.Count3077)$(if ($ExpectedMode -eq 'Audit' -and $X.Count3076) { ' - on the reference device: reboot, use every application, then 5_1_GPO_harvest_audit_events.ps1 turns them into rules (or reports CLEAN) before enforcing' })"
         if ($Expected) { Add-WdacResult $R 'OK' "$C expected blocks" "matching '$BlockTestPattern': $($Expected -join '; ')" }
         if ($Unexpected) { Add-WdacResult $R 'WARN' "$C blocks to review" (($Unexpected -join '; ') + ' - an approved app needs a fix-forward (new package pair)') }
         foreach ($Note in @($X.Notes)) { Add-WdacResult $R 'WARN' "$C event query" $Note }
         if ($X.OtherBases) { Add-WdacResult $R 'WARN' "$C other base policies" ($X.OtherBases -join '; ') }
         if ($X.Supplementals) { Add-WdacResult $R 'OK' "$C supplementals" ($X.Supplementals -join '; ') }
         foreach ($Line in @($X.LogTail | Select-Object -Last 3)) { Add-WdacResult $R 'OK' "$C deploy log" $Line }
-        # Runtime FilePath rule protection on this endpoint: the rule folders listed in the published manifest must be admin-only
+        # FilePath rule folders on this endpoint: the folders listed in the published manifest must be admin-only. Without option 18 a
+        # user-writable folder makes Windows ignore the rule (files BLOCKED); with option 18 it honors it (users could run files there).
         if ($Man.PSObject.Properties.Name -notcontains 'FilePathRules') { Add-WdacResult $R 'WARN' "$C FilePath folders" 'the published manifest has no FilePathRules (built before this check) - rebuild and publish with 1_GPO_build_packages.ps1 and 2_GPO_create_gpos.ps1 to check them' }
         else {
             $Rules = [string[]]@($Man.FilePathRules)
             $Folders = if ($Local) { & $WdacFilePathFolderCheck $Rules }
                        else { Invoke-Command -ComputerName $Computer -ScriptBlock $WdacFilePathFolderCheck -ArgumentList (, $Rules) -ErrorAction Stop }
-            Add-WdacFolderCheckResults $R $Folders $C
+            $Off = ($Man.PSObject.Properties.Name -contains 'Options') -and (Test-WdacFilePathProtectionOff @($Man.Options))
+            Add-WdacFolderCheckResults $R $Folders $C -ProtectionOff:$Off
         }
     }
 }

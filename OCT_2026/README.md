@@ -89,7 +89,7 @@ Each audit stage repeats Steps 4 – 5 until the screening is clean. Every scrip
 | **Enforced** | `Base-Enforce.xml` | `PAW-WDAC-Enforced` | `PAW-ENFORCED-v3` | `2026.10.23.3` | **Enforce** | **`2 / 2`** |
 | *Fix-forward (optional)* | `Base-Audit-Merged.xml` | `PAW-WDAC-Audit-Merged` | `PAW-AUDIT-MERGED-v2` | next version (§11 Option A) | Audit | `1 / 1` *or* `2 / 1` |
 | *Later round (optional)* | `Base-Audit-Merged.xml` (merged into `Base-Enforce.xml`) | `PAW-WDAC-Audit-Merged` | `PAW-AUDIT-MERGED-v2` | next version (§11 Option D) | Audit | `1 / 1` *or* `2 / 1` |
-| *Prepared for GPO (optional)* | `Base-Enforce.xml` (`6_enforce_policy.ps1 -PrepareOnly`) | `PAW-WDAC-Enforced` | `PAW-ENFORCED-v3` | next version | **not deployed**; the GPO guide builds the packages from it | unchanged |
+| *Prepared for GPO (optional)* | `Base-Enforce.xml` (`6_enforce_policy.ps1 -PrepareOnly`) | `PAW-WDAC-Enforced` | `PAW-ENFORCED-v3` | next version | **not deployed**; the GPO guide can build an Enforce package from it (`1_GPO_build_packages.ps1 -Mode Enforce -EnforceXml`), but its own flow screens with `5_1` instead (GPO README §9) | unchanged |
 
 **Every stage keeps its exact XML next to its binary**, under the same versioned name: `C:\WDAC\Compiled\PAW-WDAC-<Stage>_v<version>.xml` + `.cip` (e.g. `PAW-WDAC-Enforced_v2026.10.24.6.xml`). The working files in `C:\WDAC\Source` keep their fixed names because the scripts and the Wizard steps use them. The versioned copies are the history: you can always see which XML produced a binary, and rebuild it.
 
@@ -129,7 +129,7 @@ Going from audit to enforced turns **one** option off — **`Enabled:Audit Mode`
 |---|:---:|---|
 | `Enabled:Intelligent Security Graph Authorization` | 14 | The PAW does not rely on cloud reputation |
 | `Enabled:Invalidate EAs on Reboot` | 15 | Only applies to ISG extended attributes |
-| `Disabled:Runtime FilePath Rule Protection` | 18 | Keep it **absent**: runtime protection then stays ON, so FilePath rules only work on admin-writable folders |
+| `Disabled:Runtime FilePath Rule Protection` | 18 | Keep it **absent** in this guide: runtime protection then stays ON, so FilePath rules only work on admin-writable folders. *(The GPO guide's shared kit keeps option 18 ON by decision; there every FilePath rule folder must be admin-only in the image — GPO README §3.2.)* |
 | `Enabled:Dynamic Code Security` | 19 | No audit mode — would enforce immediately on .NET dynamic code |
 | `Enabled:Revoked Expired As Unsigned` | 20 | Kept off per the STIG guide |
 
@@ -742,7 +742,7 @@ Use this when the PAW is already enforced, or its policy comes from the GPO guid
 > [!IMPORTANT]
 > **Merge into the current reference policy, `Base-Enforce.xml`, not the baseline.** It holds every rule added since Step 1: the first round's event rules and any rule you added in the Wizard at Step 6 (for example a FilePath rule). Script 4 merges into `Base-Audit.xml` by default, and that file has none of them. Pass **`-BaseXml C:\WDAC\Source\Base-Enforce.xml`** to scripts 3_1 and 4. Script 4 switches Audit Mode back on, and refuses a base that isn't this policy's GUID.
 
-1. **Put the PAW in Audit:** locally with Option A, or with the GPO guide's §10.2 (switch the OU to Audit first). Install the new applications.
+1. **Put the PAW in Audit:** locally with Option A. *(A PAW whose policy comes from the GPO guide follows that guide instead: demote the OU (GPO README §11.2) and screen with `5_1_GPO_harvest_audit_events.ps1` (GPO README §9, §11.1).)* Install the new applications.
 2. **Back up** `C:\WDAC\Source` and `C:\WDAC\Events`, then **open a new audit window**. Keep the old start time and write the current one:
 
    ```powershell
@@ -762,7 +762,7 @@ Use this when the PAW is already enforced, or its policy comes from the GPO guid
 
 6. **Screen** with `.\5_audit_merged_events.ps1` (Step 5). When it's clean, either:
    - **enforce on this PAW** with Steps 6–7, or
-   - **if the GPO guide deploys the policy and this device stays in Audit**, run `.\6_enforce_policy.ps1 -PrepareOnly -ExcludedAppPattern $Block`, then publish a new package pair (GPO README §10.1).
+   - **if the GPO guide deploys the policy and this device stays in Audit**, run `.\6_enforce_policy.ps1 -PrepareOnly -ExcludedAppPattern $Block`, then build and publish an Enforce package from it (`1_GPO_build_packages.ps1 -Mode Enforce -EnforceXml C:\WDAC\Source\Base-Enforce.xml`, `2_GPO_create_gpos.ps1 -Mode Enforce`). Step 1 asks Y/N, because no `5_1` screening of the published Audit version stands behind it (GPO README §6.2).
 
    Script 5 writes the screened copy as `Base-Enforce_<timestamp>.xml`; script 6 uses the newest `Base-Enforce*.xml`.
 

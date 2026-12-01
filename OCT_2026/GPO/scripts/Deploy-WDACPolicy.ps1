@@ -1,10 +1,12 @@
 # Endpoint deployment script. 2_GPO_create_gpos.ps1 copies it into each WDAC GPO (SYSVOL); SYSTEM runs it from the GPO
 # startup script and from the GPP scheduled task. Windows PowerShell 5.1, ASCII-only, no ConfigCI.
 # Deploys the multiple-policy-format .cip file(s) listed in manifest.json with CiTool.exe when the GPO carries a NEWER
-# version than the one active on this computer. It never downgrades and never removes a policy.
+# version than the one active on this computer. It never downgrades and never removes a policy. It also raises the
+# Microsoft-Windows-CodeIntegrity/Operational log to the manifest's CILogSizeMB (never lowers it).
 #   Log:    C:\Windows\Logs\WDAC-GPO\Deploy-WDACPolicy.log
-#   Events: Application log, source WDAC-GPO (1000 current, 1001 deployed, 2001 newer active, 2002 other base, 2003 scope,
-#           2005 not confirmed, 3xxx error - 3006 = confirmation needed in a non-interactive session)
+#   Events: Application log, source WDAC-GPO (1000 current, 1001 deployed, 1003 CI log raised, 2001 newer active, 2002 other
+#           base, 2003 scope, 2005 not confirmed, 2006 CI log not raised, 3xxx error - 3006 = confirmation needed in a
+#           non-interactive session)
 #   State:  C:\ProgramData\WDAC-GPO\state.json
 # A manual run asks Y/N (yellow) before it deploys; the GPO startup script and scheduled task pass -NoConfirm.
 param(
@@ -69,6 +71,35 @@ try { do {
     # Another custom BASE policy would intersect with ours (a file must pass both)
     foreach ($Other in @($Active | Where-Object { -not $_.IsSystemPolicy -and $_.IsEnforced -and $_.PolicyID -eq $_.BasePolicyID -and $OurGuids -notcontains $_.PolicyID.ToLower() })) {
         Write-Log 'WARN' 2002 "Another custom base policy is active and will intersect with this one: $($Other.FriendlyName) {$($Other.PolicyID)} v$($Other.VersionString)."
+    }
+
+    # CodeIntegrity/Operational log: raised to the manifest's CILogSizeMB (20 - 10240, default 500) so a reboot's worth of 3076
+    # audit events survives until 5_1_GPO_harvest_audit_events.ps1 reads them. Only ever raised, never lowered. A failure here is
+    # a warning: the policy below is still deployed.
+    $CiLog = 'Microsoft-Windows-CodeIntegrity/Operational'
+    $WantMB = 500
+    $Asked = "$($Manifest.CILogSizeMB)"
+    if ($Asked -match '^\d{1,5}$' -and [int]$Asked -ge 20 -and [int]$Asked -le 10240) { $WantMB = [int]$Asked }
+    elseif ($Asked) { Write-Log 'WARN' 2006 "manifest.json CILogSizeMB '$Asked' is not a number from 20 to 10240 - using $WantMB MB." }
+    $WantBytes = [int64]$WantMB * 1MB
+    $LogBefore = [int64](Get-WinEvent -ListLog $CiLog -ErrorAction Stop).MaximumSizeInBytes
+    $State.CILog = [ordered]@{ WantMB = $WantMB; BeforeMB = [math]::Round($LogBefore / 1MB, 1); AfterMB = [math]::Round($LogBefore / 1MB, 1); Action = 'NoChange' }
+    if ($LogBefore -lt $WantBytes) {
+        $Confirmed = Confirm-Deploy "raise the $CiLog event log from $($State.CILog.BeforeMB) MB to $WantMB MB (never lowered)"
+        if ($Confirmed -eq 'yes') {
+            $Wevtutil = Join-Path $env:SystemRoot 'System32\wevtutil.exe'
+            # Native stderr must not become a terminating error under ErrorActionPreference Stop (Windows PowerShell 5.1)
+            $Prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+            try { $Out = & $Wevtutil 'sl' $CiLog "/ms:$WantBytes" 2>&1; $Code = $LASTEXITCODE } finally { $ErrorActionPreference = $Prev }
+            $LogAfter = [int64](Get-WinEvent -ListLog $CiLog -ErrorAction Stop).MaximumSizeInBytes
+            $State.CILog.AfterMB = [math]::Round($LogAfter / 1MB, 1)
+            if ($Code -eq 0 -and $LogAfter -ge $WantBytes) { $State.CILog.Action = 'Raised'; Write-Log 'INFO' 1003 "$CiLog log raised from $($State.CILog.BeforeMB) MB to $($State.CILog.AfterMB) MB (CILogSizeMB $WantMB). $Run" }
+            else { $State.CILog.Action = 'Error'; Write-Log 'WARN' 2006 "$CiLog log NOT raised: wevtutil exit $Code, size now $($State.CILog.AfterMB) MB, wanted $WantMB MB. $("$Out".Trim()) $Run" }
+        }
+        else {
+            $State.CILog.Action = "Not raised ($Confirmed)"
+            Write-Log 'WARN' 2006 "$CiLog log NOT raised to $WantMB MB (still $($State.CILog.BeforeMB) MB) - $(if ($Confirmed -eq 'noninteractive') { 'this session cannot answer the Y/N confirmation; the GPO startup script and task pass -NoConfirm' } else { 'not confirmed at the prompt' }). $Run"
+        }
     }
 
     $Changed = 0

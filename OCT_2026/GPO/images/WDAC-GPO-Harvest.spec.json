@@ -1,0 +1,70 @@
+{
+  "width": 1600,
+  "title": "5_1 · SCREEN THE AUDIT EVENTS",
+  "subtitle": ["3076 SINCE THE LAST BOOT", "ONE PUBLISHED AUDIT PACKAGE", "DE-CONFLICT", "MERGE INTO THE AUDIT POLICY", "PROVE BEFORE WRITING"],
+  "description": "On the reference PAW, 5_1_GPO_harvest_audit_events.ps1 reads the CodeIntegrity 3076 audit events and their 3089 signature records since the last boot, keeps only those of the published Audit package (policy GUID and PolicyID label), de-conflicts them into one item per file (kernel and user scenarios apart, deny rules of the base found first, exclusions left out), builds allow rules from the file on disk or hash rules from the event, merges them into the Audit package's own policy with its options kept, and proves the result before it writes anything. The outcome is RULES BUILT (Base-Audit-Merged.xml, published as the next Audit round), CLEAN (Base-Enforce.xml, the screened Audit policy with Audit Mode OFF) or GAPS (nothing written).",
+  "badge": { "text": "deploys nothing · changes no GPO · asks Y/N", "color": "amber" },
+  "container": { "label": "Reference PAW (in the target OU, runs the published Audit package)", "color": "orange", "note": "reboot, use every application, then run 5_1 · every file it writes is under C:\\WDAC" },
+  "cards": [
+    {
+      "accent": "cyan", "icon": "log", "title": "READ", "subtitle": "only this package's events",
+      "sections": [
+        { "label": "Role", "text": "Collects what the published Audit package would have blocked on this PAW" },
+        { "label": "Window", "bullets": ["-Since LastBoot (default) · or AuditActivation (3099)", "-StartTime for an explicit start"] },
+        { "label": "Events", "dot": "cyan", "bullets": ["CodeIntegrity 3076 audit + 3089 signature", "Joined by Correlation ActivityID", "Kept: PolicyGUID + PolicyID GPO-AUDIT-<version>", "Other policies' events: counted, ignored", { "text": "AppLocker 8028 / 8039: reported, no rules", "dot": "amber" }] },
+        { "label": "Stops when", "dot": "rose", "bullets": ["No Audit package is published", "This PAW does not run exactly that version", "PolicyGuid.txt names another policy"] }
+      ],
+      "callout": { "kind": "Important", "title": "the log must hold the window", "text": "WARN when the log is under CILogSizeMB (500 MB) or its oldest record is newer than the window start." },
+      "footer": "Microsoft-Windows-CodeIntegrity/Operational"
+    },
+    {
+      "accent": "violet", "tint": true, "icon": "flow", "title": "DE-CONFLICT", "subtitle": "one item per file",
+      "sections": [
+        { "label": "Role", "text": "Turns many events into one decision per file" },
+        { "label": "Merge", "bullets": ["Every event and hash of a file → one item", "Kernel (131) and user (12) scenarios kept apart"] },
+        { "label": "Deny rules of the base first", "dot": "rose", "bullets": ["File hash · file name + version range", "File attributes of a denied signer", "Only in the scenario that references them", "A hit stays BLOCKED: no allow rule is built"] },
+        { "label": "Also", "dot": "amber", "bullets": ["-ExcludedAppPattern: no rule, stays blocked", "Flags: unsigned · user-writable · user profile", "temp or download folder · not on disk · changed"] }
+      ],
+      "callout": { "kind": "Tip", "title": "review before Y", "text": "The proposed rules are printed and written to harvest-evidence.md before the yellow Y/N prompt." },
+      "footer": "evidence: harvest-evidence.csv + .md"
+    },
+    {
+      "accent": "orange", "icon": "policy", "title": "BUILD + PROVE", "subtitle": "merge into the Audit policy",
+      "sections": [
+        { "label": "Role", "text": "Adds the rules to the published Audit policy and proves it before writing" },
+        { "label": "Rules", "dot": "orange", "bullets": ["On disk: ConfigCI worker in Windows PowerShell 5.1", "-Level FilePublisher · -Fallback Hash (defaults)", "Gone: SHA1 + SHA256 hash rules from the event", "Merged with the Audit policy FIRST (base)"] },
+        { "label": "Kept exactly", "dot": "green", "bullets": ["The base's options (option 18 too) and settings", "Every base rule · user names → %USERPROFILE%"] },
+        { "label": "Gate", "dot": "teal", "bullets": ["GUID · options · base rules · unique IDs", "cipolicy.xsd schema · portability · compiles"] }
+      ],
+      "callout": { "kind": "Critical", "title": "nothing half-written", "text": "Any FAIL stops before C:\\WDAC\\Source is touched. A replaced file is backed up in Harvest\\<stamp>\\backup." },
+      "footer": "work in Harvest\\<stamp>\\work"
+    }
+  ],
+  "connectors": ["3076 + 3089", "plan", "gate"],
+  "bar": {
+    "label": "Result", "color": "violet",
+    "title": "RULES BUILT · CLEAN · GAPS",
+    "note": "Recorded in Harvest\\<stamp>\\harvest.json and Harvest\\latest.json · step 1 -Mode Enforce reads latest.json: Enforce without a CLEAN screening of the published Audit version asks Y/N",
+    "right": "-ReportOnly · -NoConfirm"
+  },
+  "panel": {
+    "label": "Next step", "color": "blue", "note": "repeat until the screening is clean",
+    "banner": { "icon": "flow", "color": "violet", "title": "Audit → screen → (Audit again) → enforce", "sub": "each Audit round adds rules · the Enforce package carries exactly the rules of the last clean screening", "chips": ["per enclave", "same base in all 4"] },
+    "columns": 3,
+    "cards": [
+      { "accent": "amber", "icon": "package", "title": "RULES BUILT", "subtitle": "files were left to allow", "lines": ["Writes C:\\WDAC\\Source\\Base-Audit-Merged.xml", "1 -Mode Audit · 2 -Mode Audit · 4", "Reboot, use every app, run 5_1 again"], "chips": ["next Audit round"] },
+      { "accent": "green", "icon": "check", "title": "CLEAN", "subtitle": "nothing left to allow", "lines": ["Writes C:\\WDAC\\Source\\Base-Enforce.xml", "= the screened Audit policy, Audit Mode OFF", "1 -Mode Enforce · 2 -Mode Enforce · 4 · 3 Enforce"], "chips": ["ready to enforce"] },
+      { "accent": "rose", "icon": "shield", "title": "GAPS", "subtitle": "-ReportOnly, or only denied files", "lines": ["Writes no policy file", "Denied files stay blocked under Enforce", "Exclude them, or change the base policy"], "chips": ["review evidence"] }
+    ]
+  },
+  "legend": [
+    { "label": "Read events", "color": "cyan" },
+    { "label": "De-conflict", "color": "violet" },
+    { "label": "Build + prove", "color": "orange" },
+    { "label": "Deny · stays blocked", "color": "rose", "shape": "dot" },
+    { "label": "Warning · audit", "color": "amber", "shape": "dot" },
+    { "label": "Kept · clean · PASS", "color": "green", "shape": "dot" },
+    { "label": "Gate checks", "color": "teal", "shape": "dot" }
+  ],
+  "footer": "OCT_2026\\GPO\\scripts\\5_1_GPO_harvest_audit_events.ps1 · WDAC-Harvest.ps1 · WDAC-Harvest-Worker.ps1"
+}

@@ -35,8 +35,14 @@ function Initialize-WdacGpo([string]$ScriptName, [hashtable]$Overrides = @{}, [s
     if ("$($Cfg.AuditGpoName)".Trim() -and "$($Cfg.AuditGpoName)".Trim() -eq "$($Cfg.EnforceGpoName)".Trim()) { throw "STOP: AuditGpoName and EnforceGpoName are both '$($Cfg.AuditGpoName)' - the Audit and Enforce GPOs need different names. Nothing was changed." }
     foreach ($Key in 'PolicyNamePrefix', 'WdacRoot', 'GpoRoot') { if (-not $Cfg[$Key]) { throw "STOP: setting '$Key' is empty (GPO-Settings.psd1)." } }
     if (-not $Cfg.TaskIntervalHours) { $Cfg.TaskIntervalHours = 4 }
+    if (-not $Cfg.CILogSizeMB) { $Cfg.CILogSizeMB = 500 }
+    $LogMB = 0
+    if (-not [int]::TryParse("$($Cfg.CILogSizeMB)", [ref]$LogMB) -or $LogMB -lt 20 -or $LogMB -gt 10240) { throw "STOP: setting 'CILogSizeMB' is '$($Cfg.CILogSizeMB)' (GPO-Settings.psd1) - use a whole number of megabytes from 20 to 10240. Nothing was changed." }
+    $Cfg.CILogSizeMB = $LogMB
     $Cfg.LogDir = Join-Path $Cfg.GpoRoot 'Logs'
     $Cfg.PackageRoot = Join-Path $Cfg.GpoRoot 'Packages'
+    $Cfg.HarvestRoot = Join-Path $Cfg.GpoRoot 'Harvest'
+    $Cfg.SourceDir = Join-Path $Cfg.WdacRoot 'Source'
     New-Item -Path $Cfg.LogDir, $Cfg.PackageRoot -ItemType Directory -Force | Out-Null
     $Cfg.Stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
     $Cfg.ScriptName = $ScriptName
@@ -168,12 +174,13 @@ function Get-WdacPublishedPayloads($Cfg) {
     catch { }
 }
 
-# Next Audit/Enforce version pair for a policy GUID: today's date + counter, above every version known from the source XML,
-# this device's active policy, earlier packages in Packages\ and the packages already PUBLISHED in both GPOs
-function Get-WdacPackageVersions($Cfg, [string]$Guid, [string]$EnforceXml) {
+# Next package version for a policy GUID: today's date + counter, above every version known from the source XML, this device's
+# active policy, earlier packages in Packages\ and the packages already PUBLISHED in both GPOs. One version per build: Audit and
+# Enforce are built separately (1_GPO_build_packages.ps1 -Mode), and each new one lands above everything before it.
+function Get-WdacPackageVersions($Cfg, [string]$Guid, [string]$SourceXml, [int]$Count = 1) {
     $Published = @(Get-WdacPublishedPayloads $Cfg)
-    $Known = @(Get-WdacVersionsFromXml $EnforceXml) + @(Get-WdacActivePolicyVersion $Guid) + @(Get-WdacVersionsFromManifests (@($Cfg.PackageRoot) + $Published) $Guid)
-    $Plan = Get-WdacNextVersion -Known $Known -Count 2
+    $Known = @(Get-WdacVersionsFromXml $SourceXml) + @(Get-WdacActivePolicyVersion $Guid) + @(Get-WdacVersionsFromManifests (@($Cfg.PackageRoot) + $Published) $Guid)
+    $Plan = Get-WdacNextVersion -Known $Known -Count $Count
     $Plan | Add-Member -NotePropertyName Sources -NotePropertyValue "source XML, this device's active policy, earlier packages, $($Published.Count) published GPO payload(s)"
     return $Plan
 }
@@ -183,6 +190,142 @@ function Read-WdacManifest([string]$Folder) {
     $File = Join-Path $Folder 'manifest.json'
     if (-not (Test-Path -LiteralPath $File)) { return $null }
     return (Get-Content -LiteralPath $File -Raw | ConvertFrom-Json)
+}
+
+# The package folder step 1 built last for one mode: Packages\latest-<Mode>.txt -> Packages\<stamp> (its <Mode> subfolder holds the
+# payload). $null when that mode was never built on this device.
+function Get-WdacLatestPackage($Cfg, [ValidateSet('Audit', 'Enforce')][string]$Mode) {
+    $Pointer = Join-Path $Cfg.PackageRoot "latest-$Mode.txt"
+    if (-not (Test-Path -LiteralPath $Pointer)) { return $null }
+    $Folder = (Get-Content -LiteralPath $Pointer -Raw).Trim()
+    if (-not $Folder -or -not (Test-Path -LiteralPath (Join-Path $Folder $Mode))) { return $null }
+    return $Folder
+}
+
+# What one WDAC GPO publishes, read from SYSVOL on the PDC emulator: GPO, payload folder, manifest, base policy version and GUID.
+# $null when the GPO or its manifest does not exist. Needs the GroupPolicy module and $Cfg.AuditGpoName / EnforceGpoName resolved.
+function Get-WdacPublishedPackage($Cfg, $Domain, [ValidateSet('Audit', 'Enforce')][string]$Mode) {
+    $Name = if ($Mode -eq 'Audit') { $Cfg.AuditGpoName } else { $Cfg.EnforceGpoName }
+    $G = Get-GPO -Name $Name -Server $Domain.PDC -ErrorAction SilentlyContinue
+    if (-not $G) { return $null }
+    $P = Get-WdacGpoPaths $G.Id $Domain
+    $Payload = Join-Path $P.SysvolPdc $P.PayloadRel
+    $M = Read-WdacManifest $Payload
+    if (-not $M) { return $null }
+    $Base = @($M.Policies | Where-Object { $_.Type -eq 'Base' }) | Select-Object -First 1
+    [pscustomobject]@{ Mode = $Mode; Name = $Name; Gpo = $G; Paths = $P; Payload = $Payload; Manifest = $M; Version = [version]$Base.Version; Guid = "$($Base.PolicyGuid)"; Base = $Base }
+}
+
+# Both published packages, keyed by mode (only the ones that exist). Never throws: a domain that cannot be read gives an empty
+# table and $Cfg.PublishedError says why, so read-only callers (step 1's version plan) still work off the domain.
+function Get-WdacPublishedPackages($Cfg) {
+    $Out = @{}
+    try {
+        Import-WdacModule GroupPolicy; Import-WdacModule ActiveDirectory
+        $Domain = Get-WdacDomainInfo
+        if (-not $Cfg.AuditGpoName -or -not $Cfg.EnforceGpoName) { [void](Resolve-WdacTargetOU $Cfg $Domain) }
+        foreach ($Mode in 'Audit', 'Enforce') { $P = Get-WdacPublishedPackage $Cfg $Domain $Mode; if ($P) { $Out[$Mode] = $P } }
+        $Cfg.PublishedError = ''
+    }
+    catch { $Cfg.PublishedError = $_.Exception.Message }
+    return $Out
+}
+
+# The exact policy XML behind a package, when it is on this device and unchanged: the manifest's PolicyXml (the XML step 1 compiled),
+# else its SourceXml. Returns @{ Path; Why } - Path is empty when neither file is here with the recorded SHA-256.
+function Get-WdacPackageXml($Manifest) {
+    foreach ($Pair in @(@('PolicyXml', 'PolicyXmlSha256'), @('SourceXml', 'SourceXmlSha256'))) {
+        $Path = "$($Manifest.($Pair[0]))"; $Want = "$($Manifest.($Pair[1]))"
+        if (-not $Path -or -not $Want) { continue }
+        if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { continue }
+        if ((Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash -eq $Want) { return @{ Path = $Path; Why = "$($Pair[0]) $Path (SHA-256 matches the manifest)" } }
+    }
+    return @{ Path = ''; Why = "neither the package XML ($($Manifest.PolicyXml)) nor its source ($($Manifest.SourceXml)) is on this device with the SHA-256 recorded in the manifest" }
+}
+
+# Option names of a policy (Rules/Rule/Option), sorted
+function Get-WdacPolicyOptions([string]$XmlPath) {
+    $D = New-Object System.Xml.XmlDocument; $D.Load($XmlPath)
+    return , @(@($D.SiPolicy.Rules.Rule | ForEach-Object { "$($_.Option)" } | Where-Object { $_ }) | Sort-Object -Unique)
+}
+
+# Content signatures of every rule in a policy, WITHOUT rule IDs or friendly names: Merge-CIPolicy renames every ID (base rules
+# included), so rules are compared by what they allow or deny and in which signing scenario. One string per file rule, signer and
+# scenario membership. Used to prove that no rule was lost (a superset) or that two policies hold the same rules.
+function Get-WdacRuleSignatures([string]$XmlPath) {
+    $D = New-Object System.Xml.XmlDocument; $D.Load($XmlPath)
+    $Ns = New-Object System.Xml.XmlNamespaceManager $D.NameTable; $Ns.AddNamespace('s', 'urn:schemas-microsoft-com:sipolicy')
+    $Set = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
+    $Rule = @{}
+    foreach ($R in @($D.SelectNodes('/s:SiPolicy/s:FileRules/*', $Ns))) {
+        $Attrs = @(foreach ($A in $R.Attributes) { if ($A.Name -notin 'ID', 'FriendlyName' -and $A.Name -notlike 'xmlns*') { "$($A.Name)=$($A.Value)" } }) | Sort-Object
+        $Rule[$R.GetAttribute('ID')] = "$($R.LocalName)[$($Attrs -join ';')]"
+    }
+    $Eku = @{}
+    foreach ($E in @($D.SelectNodes('/s:SiPolicy/s:EKUs/s:EKU', $Ns))) { $Eku[$E.GetAttribute('ID')] = $E.GetAttribute('Value') }
+    $Signer = @{}
+    foreach ($S in @($D.SelectNodes('/s:SiPolicy/s:Signers/s:Signer', $Ns))) {
+        $Parts = New-Object System.Collections.Generic.List[string]
+        $Parts.Add("Name=$($S.GetAttribute('Name'))")
+        foreach ($C in @($S.ChildNodes | Where-Object { $_.NodeType -eq 'Element' })) {
+            switch ($C.LocalName) {
+                'CertEKU' { $Parts.Add("EKU=$($Eku[$C.GetAttribute('ID')])") }
+                'FileAttribRef' { $Parts.Add("Attrib=$($Rule[$C.GetAttribute('RuleID')])") }
+                default { $Parts.Add("$($C.LocalName)=$($C.GetAttribute('Type'))/$($C.GetAttribute('Value'))") }
+            }
+        }
+        $Signer[$S.GetAttribute('ID')] = "Signer[$((@($Parts) | Sort-Object) -join ';')]"
+    }
+    foreach ($Id in $Rule.Keys) { [void]$Set.Add("Rule $($Rule[$Id])") }
+    foreach ($Id in $Signer.Keys) { [void]$Set.Add("Signer $($Signer[$Id])") }
+    foreach ($Sc in @($D.SelectNodes('/s:SiPolicy/s:SigningScenarios/s:SigningScenario', $Ns))) {
+        $V = $Sc.GetAttribute('Value')
+        foreach ($A in @($Sc.SelectNodes('s:ProductSigners/s:AllowedSigners/s:AllowedSigner', $Ns))) {
+            $Except = @(foreach ($X in @($A.SelectNodes('s:ExceptDenyRule', $Ns))) { $Rule[$X.GetAttribute('DenyRuleID')] }) | Sort-Object
+            [void]$Set.Add("Scenario $V allowed $($Signer[$A.GetAttribute('SignerId')]) except [$($Except -join ';')]")
+        }
+        foreach ($X in @($Sc.SelectNodes('s:ProductSigners/s:DeniedSigners/s:DeniedSigner', $Ns))) { [void]$Set.Add("Scenario $V denied $($Signer[$X.GetAttribute('SignerId')])") }
+        foreach ($F in @($Sc.SelectNodes('s:ProductSigners/s:FileRulesRef/s:FileRuleRef', $Ns))) { [void]$Set.Add("Scenario $V rule $($Rule[$F.GetAttribute('RuleID')])") }
+    }
+    foreach ($C in @($D.SelectNodes('/s:SiPolicy/s:CiSigners/s:CiSigner', $Ns))) { [void]$Set.Add("CiSigner $($Signer[$C.GetAttribute('SignerId')])") }
+    foreach ($U in @($D.SelectNodes('/s:SiPolicy/s:UpdatePolicySigners/s:UpdatePolicySigner', $Ns))) { [void]$Set.Add("UpdatePolicySigner $($Signer[$U.GetAttribute('SignerId')])") }
+    return , $Set
+}
+
+# Rule signatures in $Reference that $Difference lacks (Get-WdacRuleSignatures). Empty = nothing of $Reference was lost.
+function Get-WdacMissingRules([string]$Reference, [string]$Difference) {
+    $Want = Get-WdacRuleSignatures $Reference; $Have = Get-WdacRuleSignatures $Difference
+    return , @($Want | Where-Object { -not $Have.Contains($_) })
+}
+
+# The newest harvest record (5_1_GPO_harvest_audit_events.ps1): Harvest\latest.json, or $null
+function Get-WdacLatestHarvest($Cfg) {
+    $File = Join-Path $Cfg.HarvestRoot 'latest.json'
+    if (-not (Test-Path -LiteralPath $File)) { return $null }
+    try { return (Get-Content -LiteralPath $File -Raw | ConvertFrom-Json) } catch { return $null }
+}
+
+# Every harvest record on this device, newest first (Harvest\<stamp>\harvest.json). Writes the records to the pipeline one by one.
+function Get-WdacHarvestRecords($Cfg) {
+    if (-not (Test-Path -LiteralPath $Cfg.HarvestRoot)) { return }
+    foreach ($Dir in @(Get-ChildItem -LiteralPath $Cfg.HarvestRoot -Directory -ErrorAction SilentlyContinue | Sort-Object Name -Descending)) {
+        $F = Join-Path $Dir.FullName 'harvest.json'
+        if (Test-Path -LiteralPath $F) { try { Get-Content -LiteralPath $F -Raw | ConvertFrom-Json } catch { } }
+    }
+}
+
+# The kit's Base-Audit.xml is the same file in every enclave: compare a file with the kit's SHA256SUMS.txt next to it.
+# Returns @{ Status = OK|WARN; Detail }.
+function Test-WdacKitHash([string]$XmlPath) {
+    $Sums = Join-Path (Split-Path -Parent $XmlPath) 'SHA256SUMS.txt'
+    $Name = Split-Path -Leaf $XmlPath
+    if (-not (Test-Path -LiteralPath $Sums)) { return @{ Status = 'WARN'; Detail = "no SHA256SUMS.txt next to $Name - copy the kit's SHA256SUMS.txt into $(Split-Path -Parent $XmlPath) to prove it is the kit's file" } }
+    $Want = ''
+    foreach ($Line in Get-Content -LiteralPath $Sums) { if ($Line -match '^([0-9A-Fa-f]{64})\s+(\S.*)$' -and $Matches[2].Trim() -ieq $Name) { $Want = $Matches[1].ToUpper() } }
+    $Have = (Get-FileHash -LiteralPath $XmlPath -Algorithm SHA256).Hash
+    if (-not $Want) { return @{ Status = 'WARN'; Detail = "$Name is not listed in SHA256SUMS.txt (SHA-256 $Have)" } }
+    if ($Want -ne $Have) { return @{ Status = 'WARN'; Detail = "$Name differs from the kit: SHA-256 $Have, SHA256SUMS.txt says $Want - every enclave must start from the same Base-Audit.xml" } }
+    return @{ Status = 'OK'; Detail = "$Name matches the kit (SHA-256 $Have)" }
 }
 
 # Portability gate for a policy XML that is published to other OUs and domains (enclaves). A FilePath rule under a named user
@@ -270,16 +413,29 @@ $WdacFilePathFolderCheck = {
     }
 }
 
-# Result rows for $WdacFilePathFolderCheck: one WARN per folder that is missing or user-writable, then one summary row
-function Add-WdacFolderCheckResults($List, $Rows, [string]$Prefix) {
+# Option 18. Absent (the default): runtime FilePath rule protection is ON and Windows ignores a FilePath rule on a folder standard
+# users can write to. Present: protection is OFF and every FilePath rule is honored - also on a user-writable folder, where anyone
+# who can write a file can then run it. The policy keeps whatever its base carries; these checks only report what it means.
+$WdacOption18 = 'Disabled:Runtime FilePath Rule Protection'
+function Test-WdacFilePathProtectionOff($Options) { return (@($Options) -contains $WdacOption18) }
+
+# Result rows for $WdacFilePathFolderCheck: one WARN per folder that is missing or user-writable, then one summary row.
+#   -ProtectionOff: the policy carries option 18 (Test-WdacFilePathProtectionOff), so a user-writable rule folder is honored
+function Add-WdacFolderCheckResults($List, $Rows, [string]$Prefix, [switch]$ProtectionOff) {
     $Rows = @($Rows | Where-Object { $_ })
     $Bad = 0
     foreach ($F in $Rows) {
         $What = "$($F.Folder) ($(@($F.Rules).Count) rule(s), e.g. $(@($F.Rules)[0]))"
         if (-not $F.Exists) { $Bad++; Add-WdacResult $List 'WARN' ("$Prefix FilePath folder").Trim() "$What does not exist on this computer - the rule allows nothing here" }
-        elseif (@($F.Writers).Count) { $Bad++; Add-WdacResult $List 'WARN' ("$Prefix FilePath folder").Trim() "$What is writable by $(@($F.Writers) -join '; ') - runtime FilePath rule protection ignores the rule, so files there are BLOCKED under Enforce. Remove write access for standard users in the image, or allow those files by publisher or hash." }
+        elseif (@($F.Writers).Count) {
+            $Bad++
+            $Why = if ($ProtectionOff) { "and option 18 ($WdacOption18) is in the policy, so the rule IS honored: anyone who can write a file there can run it, also under Enforce. Remove write access for standard users in the image, or allow those files by publisher or hash and drop the FilePath rule." }
+                   else { '- runtime FilePath rule protection ignores the rule, so files there are BLOCKED under Enforce. Remove write access for standard users in the image, or allow those files by publisher or hash.' }
+            Add-WdacResult $List 'WARN' ("$Prefix FilePath folder").Trim() "$What is writable by $(@($F.Writers) -join '; ') $Why"
+        }
     }
-    Add-WdacResult $List $(if ($Bad) { 'WARN' } else { 'OK' }) ("$Prefix FilePath folders").Trim() $(if ($Rows.Count) { "$($Rows.Count - $Bad) of $($Rows.Count) rule folder(s) admin-only$(if ($Bad) { "; $Bad need attention (rows above)" })" } else { 'the policy has no FilePath allow rules' })
+    $Mode = if ($ProtectionOff) { 'option 18 present: FilePath rules are honored on any folder' } else { 'runtime FilePath rule protection ON' }
+    Add-WdacResult $List $(if ($Bad) { 'WARN' } else { 'OK' }) ("$Prefix FilePath folders").Trim() $(if ($Rows.Count) { "$($Rows.Count - $Bad) of $($Rows.Count) rule folder(s) admin-only$(if ($Bad) { "; $Bad need attention (rows above)" }) - $Mode" } else { 'the policy has no FilePath allow rules' })
 }
 
 # Win32_DeviceGuard values as people read them: 0 = OFF, 1 = AUDIT, 2 = ENFORCING (only 2 passes the STIG)
