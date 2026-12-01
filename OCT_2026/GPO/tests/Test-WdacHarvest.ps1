@@ -72,7 +72,7 @@
                not enforce elevation and reports a log it cannot read as WARN); ConfigCI module; powershell.exe
                (the rule worker runs in Windows PowerShell 5.1); Git for Windows or PowerShell 7 installed (real
                third-party files to build rules from); %windir%\schemas\CodeIntegrity\cipolicy.xsd.
-    Results:   46 checks, 0 FAIL in Windows PowerShell 5.1 and in PowerShell 7 (2026-12-01).
+    Results:   47 checks, 0 FAIL in Windows PowerShell 5.1 and in PowerShell 7 (2026-12-01).
     Repo:      https://github.com/dcodev1702/STIG-WDAC-WIN11-25H2 (OCT_2026/GPO/tests)
     ASCII-only source.
 
@@ -299,6 +299,14 @@ try {
         $D1 = Get-WdacMissingRules $AuditXml $Enf; $D2 = Get-WdacMissingRules $Enf $AuditXml
         Assert-That ($D1.Count -eq 0 -and $D2.Count -eq 0) 'Clean screening: same rules' "missing $($D1.Count), added $($D2.Count)"
     }
+    # A -ReportOnly preview (also CLEAN here) keeps its own record but must NOT replace latest.json, the record step 1 trusts
+    $Latest = Join-Path $HRoot 'latest.json'
+    $LatestBefore = if (Test-Path -LiteralPath $Latest) { (Get-FileHash -LiteralPath $Latest -Algorithm SHA256).Hash } else { '' }
+    $C3 = $C2.Clone(); $C3.Results = New-WdacResults; $C3.ReportOnly = $true; $C3.Stamp = 'run3'; $C3.HarvestDir = Join-Path $HRoot 'run3'
+    $Rec3 = Invoke-WdacHarvest $C3
+    $LatestAfter = if (Test-Path -LiteralPath $Latest) { (Get-FileHash -LiteralPath $Latest -Algorithm SHA256).Hash } else { '' }
+    $OwnRecord = Test-Path -LiteralPath (Join-Path $C3.HarvestDir 'harvest.json')
+    Assert-That ($Rec3.Result -eq 'Clean' -and $Rec3.ReportOnly -and $OwnRecord -and $LatestBefore -and $LatestAfter -eq $LatestBefore) 'ReportOnly: latest.json unchanged' "result $($Rec3.Result), own harvest.json $OwnRecord, latest.json unchanged $($LatestAfter -eq $LatestBefore)"
 
     # ------------------------------------------------------------ 6. the gate refuses what it must
     # Flip option 18 on a copy of the merged policy (remove it when the kit has it, add it when not): the Audit gate must

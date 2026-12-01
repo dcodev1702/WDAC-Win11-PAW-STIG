@@ -78,7 +78,7 @@
     Requires:  Windows PowerShell 5.1 or PowerShell 7, elevated (the GPO scripts refuse to start otherwise), on a
                domain-joined computer whose account is in AD; RSAT ActiveDirectory and GroupPolicy modules,
                ConfigCI, CiTool.exe, and the administrative share of the -WorkRoot drive.
-    Results:   137 checks, 0 FAIL in Windows PowerShell 5.1 and in PowerShell 7 (2026-12-01).
+    Results:   138 checks, 0 FAIL in Windows PowerShell 5.1 and in PowerShell 7 (2026-12-01).
     Repo:      https://github.com/dcodev1702/STIG-WDAC-WIN11-25H2 (OCT_2026/GPO/tests)
     ASCII-only source.
 
@@ -596,7 +596,12 @@ try {
         # Its other checks FAIL by design here - nothing was deployed from a simulated domain - so only the FilePath summary row
         # is asserted; the FilePath folder rows and the log-size row are recorded as INFO.
         if ($K -eq $Enclaves[0].Key) {
-            $S5 = Invoke-WdacStep (Join-Path $Scr '5_GPO_validate_endpoint.ps1') @{ ExpectedMode = 'Enforce' }
+            # An unreachable name FIRST, then this computer: the bad name must be one FAIL row and this computer still checked
+            $NoHost = 'wdac-test-nohost.invalid'
+            $S5 = Invoke-WdacStep (Join-Path $Scr '5_GPO_validate_endpoint.ps1') @{ ExpectedMode = 'Enforce'; ComputerName = @($NoHost, $env:COMPUTERNAME) }
+            $Miss = $S5.Rows | Where-Object { $_.Check -eq "$NoHost not checked" } | Select-Object -First 1
+            $Next = @($S5.Rows | Where-Object { $_.Check -like "$env:COMPUTERNAME *" }).Count
+            Assert-That ($Miss.Status -eq 'FAIL' -and $Next -gt 0 -and -not @($S5.Rows | Where-Object { $_.Check -eq 'Unexpected error' }).Count) "$K step 5 continues past an unreachable computer" "[$($Miss.Status)] $NoHost; $Next row(s) for $env:COMPUTERNAME after it"
             $Sum = $S5.Rows | Where-Object { $_.Check -eq "$env:COMPUTERNAME FilePath folders" } | Select-Object -First 1
             Assert-That ([bool]$Sum -and (("$($Sum.Detail)" -match 'option 18 present') -eq $Want18)) "$K step 5 FilePath folder rows" "[$($Sum.Status)] $($Sum.Detail)"
             foreach ($W in @($S5.Rows | Where-Object { $_.Check -eq "$env:COMPUTERNAME FilePath folder" })) { Add-TestResult 'INFO' "$K step 5 FilePath folder" $W.Detail }

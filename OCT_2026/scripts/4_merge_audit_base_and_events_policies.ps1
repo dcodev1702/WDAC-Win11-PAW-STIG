@@ -149,14 +149,16 @@ foreach ($Folder in $AdditionalFolderRules) {
     }
     Write-Host "Adding admin-protected FilePath rule: $Folder" -ForegroundColor Cyan
     # The nested session merges the rule into a .tmp copy and moves it over Base-Audit-Merged.xml; its exit code is
-    # checked below. $Folder and $MergedXml are expanded into the command text inside single quotes.
-    powershell.exe -NoProfile -Command "
-        `$ErrorActionPreference = 'Stop'
+    # checked below. The paths go in as ARGUMENTS of a script block (PowerShell encodes both for powershell.exe), never
+    # as command text, so a folder name with a quote or a $ cannot break or change the command.
+    powershell.exe -NoProfile -Command {
+        param([string]$RulePath, [string]$PolicyXml)
+        $ErrorActionPreference = 'Stop'
         Import-Module ConfigCI
-        `$Rule = New-CIPolicyRule -FilePathRule '$Folder'
-        Merge-CIPolicy -PolicyPaths '$MergedXml' -Rules `$Rule -OutputFilePath '$MergedXml.tmp' | Out-Null
-        Move-Item -LiteralPath '$MergedXml.tmp' -Destination '$MergedXml' -Force
-    "
+        $Rule = New-CIPolicyRule -FilePathRule $RulePath
+        Merge-CIPolicy -PolicyPaths $PolicyXml -Rules $Rule -OutputFilePath "$PolicyXml.tmp" | Out-Null
+        Move-Item -LiteralPath "$PolicyXml.tmp" -Destination $PolicyXml -Force
+    } -args $Folder, $MergedXml
     if ($LASTEXITCODE -ne 0) { throw "STOP: Failed to add the FilePath rule for $Folder" }
 }
 

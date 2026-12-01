@@ -33,7 +33,8 @@
     A policy file it replaces is kept in Harvest\<stamp>\backup\. It deploys nothing and changes no GPO.
 
     Evidence: <GpoRoot>\Harvest\<stamp>\ (harvest.json, harvest-evidence.csv/.md, work\, backup\) and, for a run that
-    finished, <GpoRoot>\Harvest\latest.json (step 1 reads it for 'Audit before Enforce').
+    finished, <GpoRoot>\Harvest\latest.json (step 1 reads it for 'Audit before Enforce'). A -ReportOnly preview keeps only
+    its own record and never replaces latest.json.
 
 .PARAMETER Since
     Start of the event window when -StartTime is not given: LastBoot (default) or AuditActivation (the Event 3099

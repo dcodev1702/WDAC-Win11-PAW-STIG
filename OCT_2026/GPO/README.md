@@ -366,7 +366,7 @@ After the table, step 5 prints the **STIG check** for each computer: **green** `
 | **CLEAN** — nothing left to allow | `C:\WDAC\Source\Base-Enforce.xml` = the screened Audit policy with Audit Mode OFF, checked to carry the same rules and options | `1 -Mode Enforce`, `2 -Mode Enforce`, `4`, `3 -Mode Enforce` |
 | **GAPS** — `-ReportOnly`, or only files a deny rule blocks | no policy file | Review; exclude them, or change the base policy |
 
-Every run writes `Harvest\<stamp>\harvest.json` (window, event counts, files per action, the policy files and their SHA-256). A finished run also writes `Harvest\latest.json`, which step 1 reads for *Audit before Enforce*. A stopped run keeps its record in its own folder only.
+Every run writes `Harvest\<stamp>\harvest.json` (window, event counts, files per action, the policy files and their SHA-256). A finished run also writes `Harvest\latest.json`, which step 1 reads for *Audit before Enforce*; a `-ReportOnly` preview never does, and step 1 does not accept a preview as the screening. A stopped run keeps its record in its own folder only.
 
 ---
 
@@ -477,8 +477,8 @@ Both tests run elevated, in Windows PowerShell 5.1 or PowerShell 7, and write on
 
 | Test | Windows PowerShell 5.1 | PowerShell 7 |
 |---|---|---|
-| Portability | 137 checks: 120 OK, 17 INFO, **0 FAIL** | 137 checks: 120 OK, 17 INFO, **0 FAIL** |
-| Harvest | 46 checks: 42 OK, 4 INFO, **0 FAIL** | 46 checks: 42 OK, 4 INFO, **0 FAIL** |
+| Portability | 138 checks: 121 OK, 17 INFO, **0 FAIL** | 138 checks: 121 OK, 17 INFO, **0 FAIL** |
+| Harvest | 47 checks: 43 OK, 4 INFO, **0 FAIL** | 47 checks: 43 OK, 4 INFO, **0 FAIL** |
 
 - Both simulated enclaves built Audit `2026.12.1.2` and Enforce `2026.12.1.4` from the kit, with **byte-identical** `.cip` files (Audit `632ABACD…`, Enforce `358DE059…`). The Audit package kept all 12 kit options and the Enforce package 11 (Audit Mode off); **option 18 stayed in both**.
 - Refused with nothing changed: the other enclave's OU, a container, identical GPO names, a publish without confirmation, a user-profile rule, Enforce without `Base-Enforce.xml`, Enforce without a screening, `5_1` on a device that doesn't run the published package, and a publish into a GPO that carries another policy GUID (step 0 FAILs that row).
@@ -536,7 +536,7 @@ The earlier two-package flow was proven this way in the lab in October 2026: a f
 | Any step: **STOP** *"target OU … is not in domain …"* / *"… is not an organizational unit"* | `TargetOU` of another domain, or a container | Set `TargetOU` to an OU of this domain, or leave it empty on a PAW in the target OU |
 | Any step: **STOP** *"AuditGpoName and EnforceGpoName are both '…'"* | Both names are the same | Give the two GPOs different names, or leave both empty |
 | Step 3: **STOP** *"GPO '…' … does not exist or publishes no package"* | That mode was never published, or this run's OU differs from step 2's | Run steps 1 and 2 for that mode with the same target OU |
-| Step 5: **FAIL** *WinRM cannot process the request …* | The name isn't reachable over WinRM, or it is this computer under a name the script doesn't recognise | On the endpoint itself, run step 5 **without** `-ComputerName` |
+| Step 5: **FAIL** *`<name>` not checked* (e.g. *WinRM cannot process the request …*) | The name isn't reachable over WinRM, or it is this computer under a name the script doesn't recognise. The other computers in `-ComputerName` are still checked. | `Test-WSMan <name>`; or, on the endpoint itself, run step 5 **without** `-ComputerName` |
 | Step 5: **WARN** *event source WDAC-GPO is not registered* | The endpoint script hasn't run on that computer yet | `gpupdate /target:computer /force`, wait ~2 min, run step 5 again |
 
 ---
@@ -612,5 +612,5 @@ AD: CN={GPO-GUID},CN=Policies,CN=System,<domain DN>
 | `C:\WDAC\GPO\Packages\<stamp>\xml\` | step 1 | the exact XML behind the `.cip`, and its source |
 | `C:\WDAC\GPO\Packages\latest-Audit.txt`, `latest-Enforce.txt` | step 1 | the newest package of each mode (step 2's default) |
 | `C:\WDAC\GPO\Harvest\<stamp>\` | `5_1` | `harvest.json`, `harvest-evidence.csv` / `.md`, `work\` (worker request/result, merged XML, compile test), `backup\` |
-| `C:\WDAC\GPO\Harvest\latest.json` | `5_1` (finished run) | the last harvest record, read by step 1 |
+| `C:\WDAC\GPO\Harvest\latest.json` | `5_1` (finished run, not `-ReportOnly`) | the last harvest record, read by step 1 |
 | `C:\WDAC\GPO\Logs\` | every step | transcripts and PASS / WARN / FAIL CSVs |

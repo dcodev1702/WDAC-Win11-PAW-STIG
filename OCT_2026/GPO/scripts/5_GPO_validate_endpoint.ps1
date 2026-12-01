@@ -178,10 +178,17 @@ try {
     foreach ($Computer in $ComputerName) {
         # This computer (by NetBIOS, DNS or FQDN name, localhost or '.') is checked in-process; only other computers use WinRM
         $Local = Test-WdacLocalComputer $Computer
-        # A WinRM failure is terminating (-ErrorAction Stop): the catch below records it and the remaining computers are not checked
-        $X = if ($Local) { & $Probe $Base.PolicyGuid $Base.Version $ExpectedMode $GpoName $OtherName }
-             else { Invoke-Command -ComputerName $Computer -ScriptBlock $Probe -ArgumentList $Base.PolicyGuid, $Base.Version, $ExpectedMode, $GpoName, $OtherName -ErrorAction Stop }
         $C = $Computer
+        # A computer that can't be probed (WinRM down, name not found, access denied) is ONE FAIL row for that computer;
+        # the loop goes on, so the computers after it are still checked
+        try {
+            $X = if ($Local) { & $Probe $Base.PolicyGuid $Base.Version $ExpectedMode $GpoName $OtherName }
+                 else { Invoke-Command -ComputerName $Computer -ScriptBlock $Probe -ArgumentList $Base.PolicyGuid, $Base.Version, $ExpectedMode, $GpoName, $OtherName -ErrorAction Stop }
+        }
+        catch {
+            Add-WdacResult $R 'FAIL' "$C not checked" "$($_.Exception.Message) - check the name and WinRM (Test-WSMan $C), or run this step on that computer without -ComputerName"
+            continue
+        }
         # From here the probe's facts become PASS / WARN / FAIL rows: OU, applied GPOs, task, last deployment run
         Add-WdacResult $R 'OK' "$C OS" $X.OS
         Add-WdacResult $R $(if ($X.DN -match [regex]::Escape(",$OU") -or $X.DN.EndsWith($OU)) { 'OK' } else { 'FAIL' }) "$C in target OU" $X.DN
@@ -222,11 +229,15 @@ try {
         if ($Man.PSObject.Properties.Name -notcontains 'FilePathRules') { Add-WdacResult $R 'WARN' "$C FilePath folders" 'the published manifest has no FilePathRules (built before this check) - rebuild and publish with 1_GPO_build_packages.ps1 and 2_GPO_create_gpos.ps1 to check them' }
         else {
             $Rules = [string[]]@($Man.FilePathRules)
-            # (, $Rules) passes the array as ONE argument; without the comma Invoke-Command would spread it over the parameters
-            $Folders = if ($Local) { & $WdacFilePathFolderCheck $Rules }
-                       else { Invoke-Command -ComputerName $Computer -ScriptBlock $WdacFilePathFolderCheck -ArgumentList (, $Rules) -ErrorAction Stop }
-            $Off = ($Man.PSObject.Properties.Name -contains 'Options') -and (Test-WdacFilePathProtectionOff @($Man.Options))
-            Add-WdacFolderCheckResults $R $Folders $C -ProtectionOff:$Off
+            # (, $Rules) passes the array as ONE argument; without the comma Invoke-Command would spread it over the parameters.
+            # A WinRM failure here is a FAIL row for this computer only, like the probe above.
+            try {
+                $Folders = if ($Local) { & $WdacFilePathFolderCheck $Rules }
+                           else { Invoke-Command -ComputerName $Computer -ScriptBlock $WdacFilePathFolderCheck -ArgumentList (, $Rules) -ErrorAction Stop }
+                $Off = ($Man.PSObject.Properties.Name -contains 'Options') -and (Test-WdacFilePathProtectionOff @($Man.Options))
+                Add-WdacFolderCheckResults $R $Folders $C -ProtectionOff:$Off
+            }
+            catch { Add-WdacResult $R 'FAIL' "$C FilePath folders" "not checked: $($_.Exception.Message)" }
         }
     }
 }

@@ -65,7 +65,8 @@
     $Rec = Invoke-WdacHarvest $C
     $Rec.Result
     The whole screening with the input hashtable 5_1_GPO_harvest_audit_events.ps1 builds (keys: see the comment above
-    Invoke-WdacHarvest). Result is Clean, RulesBuilt or Gaps; the record is also saved as harvest.json and latest.json.
+    Invoke-WdacHarvest). Result is Clean, RulesBuilt or Gaps; the record is also saved as harvest.json and, except for a
+    -ReportOnly preview, latest.json.
 
 .NOTES
     File:      WDAC-Harvest.ps1
@@ -492,7 +493,7 @@ function Write-WdacHarvestEvidence($Items, [string]$Folder, [string]$Title) {
     return [pscustomobject]@{ Csv = $Csv; Md = $Md }
 }
 
-# Writes a harvest record: <HarvestRoot>\<stamp>\harvest.json and, for a run that finished, <HarvestRoot>\latest.json
+# Writes a harvest record: <HarvestRoot>\<stamp>\harvest.json and, with -Latest (a finished run that was not -ReportOnly), <HarvestRoot>\latest.json
 # ($Folder = the run's <HarvestRoot>\<stamp>; -Latest = finished run). UTF-8 without a BOM.
 function Save-WdacHarvestRecord($Record, [string]$Folder, [string]$HarvestRoot, [switch]$Latest) {
     $Json = [pscustomobject]$Record | ConvertTo-Json -Depth 6
@@ -650,9 +651,10 @@ function Invoke-WdacHarvest([hashtable]$C) {
         Add-WdacResult $R 'OK' 'Written' "$Target (SHA-256 $($Rec.Outputs.EnforceSha256)) - the Audit v$($C.AuditVersion) rules, Audit Mode OFF$(if ($Bak) { "; previous copy kept as $Bak" })"
     }
 
-    # A run that gets here finished: harvest.json and latest.json (step 1 reads latest.json for Audit before Enforce)
+    # A run that gets here finished: harvest.json, and latest.json unless it was a -ReportOnly preview (step 1 reads
+    # latest.json for Audit before Enforce, and a preview writes no policy file, so it must never count as the screening)
     $Rec.Result = $Outcome
-    Save-WdacHarvestRecord $Rec $C.HarvestDir $C.HarvestRoot -Latest
+    Save-WdacHarvestRecord $Rec $C.HarvestDir $C.HarvestRoot -Latest:(-not $C.ReportOnly)
     Add-WdacResult $R $(if ($Outcome -eq 'Gaps') { 'WARN' } else { 'OK' }) 'Result' $(switch ($Outcome) {
         'Clean' { "CLEAN: Audit v$($C.AuditVersion) logged nothing left to allow$(if ($C.ReportOnly) { ' (-ReportOnly: Base-Enforce.xml not written)' }). Record: $(Join-Path $C.HarvestDir 'harvest.json')" }
         'RulesBuilt' { "RULES BUILT for $($Build.Count) file(s). Publish them as the next Audit version and screen again. Record: $(Join-Path $C.HarvestDir 'harvest.json')" }

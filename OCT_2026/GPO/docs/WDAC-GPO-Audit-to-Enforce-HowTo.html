@@ -505,7 +505,7 @@ STIG check on PAW01 (Win32_DeviceGuard):
 <ul><li><i>WDAC-GPO-Deploy-Audit not present</i>: the PAW hasn't refreshed yet. Run <code>gpupdate /target:computer /force</code> on it and wait about 2 minutes.</li>
 <li><i>Applied GPOs missing the WDAC GPO</i>: the computer isn't in the OU, the link is disabled, or security filtering excludes it.</li>
 <li><i>CodeIntegrity log: state.json has no CILog record</i>: the PAW ran an older <code>Deploy-WDACPolicy.ps1</code>; the next published package fixes it.</li>
-<li><i>WinRM &hellip; Cannot find the computer</i>: run step 5 on the PAW itself without <code>-ComputerName</code>.</li></ul>
+<li><i>&lt;name&gt; not checked</i> (WinRM &hellip; cannot find the computer): the other PAWs are still checked. Run <code>Test-WSMan &lt;name&gt;</code>, or run step 5 on that PAW itself without <code>-ComputerName</code>.</li></ul>
 </div></div>
 
 <!-- ============================================================ SCREEN -->
@@ -566,7 +566,7 @@ Harvest: PASSED with N warning(s).</code></pre>
 <tr><td><b>CLEAN</b>: nothing left to allow</td><td><code>C:\WDAC\Source\Base-Enforce.xml</code> = the screened Audit policy with Audit Mode OFF, checked to carry the same rules and options</td><td><a href="#enforce">Enforce</a></td></tr>
 <tr><td><b>GAPS</b>: <code>-ReportOnly</code>, or only files a deny rule blocks</td><td>no policy file</td><td>Review; keep them blocked with <code>-ExcludedAppPattern</code>, or change the base policy deliberately</td></tr>
 </tbody></table></div>
-<p class="sub">Every run writes <code>Harvest\&lt;stamp&gt;\harvest.json</code> (window, event counts, files per action, the policy files and their SHA-256). A finished run also writes <code>Harvest\latest.json</code>, which step 1 reads for <i>Audit before Enforce</i>.</p>
+<p class="sub">Every run writes <code>Harvest\&lt;stamp&gt;\harvest.json</code> (window, event counts, files per action, the policy files and their SHA-256). A finished run also writes <code>Harvest\latest.json</code>, which step 1 reads for <i>Audit before Enforce</i>; a <code>-ReportOnly</code> preview never does.</p>
 <div class="note warn"><b class="t">Every file you allow here is allowed on every PAW in the OU once enforced.</b>Read the proposed list before you answer Y. Things to question: <b>unsigned</b> files, files in a <b>user profile</b>, <b>temp or download</b> folders, and installer helpers (<code>MSIxxxx.tmp</code>). Deploy software through <b>MECM as managed installer</b> instead of allowing installer leftovers.</div>
 </div></div>
 

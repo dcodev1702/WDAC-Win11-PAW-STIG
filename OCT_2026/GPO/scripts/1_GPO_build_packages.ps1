@@ -17,7 +17,7 @@
 
     Audit before Enforce
       An Enforce build checks that (1) the Audit GPO publishes a package of the same policy GUID, (2) the last harvest
-      (Harvest\latest.json) screened exactly that Audit version and was CLEAN, and (3) the Enforce source holds exactly the
+      (Harvest\latest.json) screened exactly that Audit version, was CLEAN and not a -ReportOnly preview, and (3) the Enforce source holds exactly the
       rules of that Audit package (compared by content). Any problem is a WARN, shown in yellow with 'Continue? [Y/N]'.
       N, no valid answer after three tries, or a non-interactive session without -NoConfirm stops with nothing built. The
       outcome is recorded in the manifest (AuditCheck).
@@ -184,6 +184,8 @@ try {
             $H = Get-WdacLatestHarvest $Cfg
             if (-not $H) { $Problems.Add("Audit v$($Pub['Audit'].Version) was never screened: no harvest record in $($Cfg.HarvestRoot). Run 5_1_GPO_harvest_audit_events.ps1 until it reports CLEAN.") }
             elseif ("$($H.PolicyGuid)".Trim('{}') -ine $Guid.Trim('{}') -or "$($H.AuditPackage.Version)" -ne "$($Pub['Audit'].Version)") { $Problems.Add("The last harvest ($($H.Stamp)) screened Audit v$($H.AuditPackage.Version), not the published v$($Pub['Audit'].Version). Run 5_1_GPO_harvest_audit_events.ps1 again.") }
+            # A -ReportOnly preview wrote no Base-Enforce.xml (5_1 no longer saves it as latest.json; older records may)
+            elseif ($H.PSObject.Properties.Name -contains 'ReportOnly' -and $H.ReportOnly) { $Problems.Add("The last harvest ($($H.Stamp)) was a -ReportOnly preview: it wrote no policy. Run 5_1_GPO_harvest_audit_events.ps1 without -ReportOnly until it reports CLEAN.") }
             elseif ($H.Result -ne 'Clean') { $Problems.Add("The last harvest ($($H.Stamp)) of Audit v$($Pub['Audit'].Version) was $($H.Result), not CLEAN: files are still left to allow. Publish its rules as the next Audit version and screen again.") }
             else { $AuditCheck.Screened = "harvest $($H.Stamp) CLEAN ($($H.Window.Since) since $($H.Window.Start))" }
             if ($PubAuditXml) {
