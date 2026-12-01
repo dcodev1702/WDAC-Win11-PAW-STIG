@@ -1,9 +1,93 @@
+<#
+.SYNOPSIS
+    Sanitizes the Wizard's event-derived policy (Events-Allow.xml) so Merge-CIPolicy and ConvertFrom-CIPolicy accept it,
+    and removes unsigned file-name rules that would match in any folder.
+
+.DESCRIPTION
+    Step 4.3 of the single-device flow: run AFTER the App Control Policy Wizard created Events-Allow.xml (Step 4.2) and
+    BEFORE the merge (4_merge_audit_base_and_events_policies.ps1).
+
+    Windows PowerShell 5.1 edition: run it in an elevated "Windows PowerShell" console or ISE, NOT in pwsh 7
+    (#Requires -PSEdition Desktop). ConfigCI is a native Windows PowerShell 5.1 module.
+
+    It checks and repairs the XML in memory, in this order:
+      1. Values: trims whitespace, removes empty attributes (they compile alone but break the merge), upper-cases hashes.
+      2. Duplicate file rule or signer IDs: the first occurrence is kept.
+      3. IDs that do not match the schema pattern: renamed to ID_<type>_SAN_<n>; every reference follows.
+      4. File rules the compiler or merge would reject: no identifying attribute, Hash combined with other attributes,
+         a hash that is not 40 or 64 hex characters, or an invalid Minimum/MaximumFileVersion (or Minimum above
+         Maximum). Valid but shorter versions are padded to a.b.c.d (FIXED) instead.
+      5. Unsigned file-name Allow rules (only FileName / InternalName / FileDescription / ProductName, no hash, path or
+         package): removed, or kept as WARN with -KeepFileNameRules.
+      6. Signers: removed when CertRoot is missing or invalid, CertPublisher / CertIssuer is empty, or a CertEKU points to
+         a missing EKU. A missing Name is set to the signer ID. A signer that loses every FileAttrib reference is removed,
+         or kept as WARN with -AllowPublisherFallback.
+      7. References to missing signers or rules, duplicate references and empty AllowedSigners / DeniedSigners /
+         FileRulesRef containers: removed.
+      8. Policy options that are duplicates, or not in %SystemRoot%\schemas\CodeIntegrity\cipolicy.xsd: removed.
+      9. Rules and signers that nothing references, and the first 10 remaining schema messages: WARN only.
+
+    Findings (FIXED / REMOVED / WARN) are shown and saved to C:\WDAC\Logs\Events-Allow-Sanitize-<yyyyMMdd-HHmmss>.csv.
+
+    Before Events-Allow.xml is touched, the result is proven in a temporary folder: ConvertFrom-CIPolicy compiles it, and
+    Merge-CIPolicy merges it with -BaseXml and that result is compiled too. If either fails, the file is NOT modified
+    and the script stops. Only after both pass, and without -ReportOnly, is the original saved as
+    <name>.original-<yyyyMMdd-HHmmss>.xml and replaced. CiTool.exe is never called, so nothing is deployed and there is
+    no Y/N prompt. A failed check stops the script with a terminating 'STOP:' error.
+
+.PARAMETER EventsXml
+    The event-derived policy from the Wizard to sanitize. Default: C:\WDAC\Source\Events-Allow.xml.
+
+.PARAMETER BaseXml
+    Base policy used only for the merge test (merged with the sanitized rules and compiled in a temporary folder; never
+    changed). Default: C:\WDAC\Source\Base-Audit.xml. In a later round pass C:\WDAC\Source\Base-Enforce.xml (README
+    section 11, Option D). When the file does not exist, only the compile test runs (WARN).
+
+.PARAMETER ReportOnly
+    Shows and logs the findings and tests the sanitized result, but does not modify EventsXml. Default: off.
+
+.PARAMETER AllowPublisherFallback
+    Keeps a signer whose FileAttrib rules were all invalid (WARN). That signer then trusts EVERY file from the
+    publisher, so use it only deliberately. Default: off (such a signer is removed).
+
+.PARAMETER KeepFileNameRules
+    Keeps unsigned file-name rules (FileName / InternalName / FileDescription / ProductName only) as WARN instead of
+    removing them. Such a rule allows a file with those names in ANY folder, and the values are easy to fake.
+    Default: off (removed).
+
+.EXAMPLE
+    .\3_1_validate_winevent_rules.ps1
+    Sanitizes C:\WDAC\Source\Events-Allow.xml in place (a timestamped backup is kept) after the compile and merge test.
+
+.EXAMPLE
+    .\3_1_validate_winevent_rules.ps1 -ReportOnly
+    Preview: shows and logs the findings and runs the tests, but changes nothing.
+
+.EXAMPLE
+    .\3_1_validate_winevent_rules.ps1 -BaseXml C:\WDAC\Source\Base-Enforce.xml
+    A later round: tests the merge against the current reference policy instead of the baseline.
+
+.OUTPUTS
+    Console findings table and status line; the findings CSV in C:\WDAC\Logs.
+
+.NOTES
+    File:      3_1_validate_winevent_rules.ps1
+    Step:      4.3 (Phase 3 - Capture What Your Apps Need), after the Wizard (Step 4.2), before script 4 (Step 5)
+    Authors:   dcodev1702
+    Created:   2026-10-23
+    Updated:   2026-12-01
+    Requires:  Windows PowerShell 5.1 (Desktop edition), elevated session, ConfigCI module (Merge-CIPolicy,
+               ConvertFrom-CIPolicy); cipolicy.xsd is used when present
+    Repo:      https://github.com/dcodev1702/STIG-WDAC-WIN11-25H2 (OCT_2026/scripts/pwsh_5.1)
+
+    If a rule you need was removed, re-add that file in the Wizard as a Publisher or Hash rule and run this script again.
+
+.LINK
+    https://github.com/dcodev1702/STIG-WDAC-WIN11-25H2/blob/main/OCT_2026/README.md
+#>
+
 #Requires -PSEdition Desktop
-# Windows PowerShell 5.1 edition - run in an elevated "Windows PowerShell" console or ISE (NOT pwsh 7).
-# Run AFTER the App Control Policy Wizard created Events-Allow.xml (Step 4.2) and BEFORE the merge (script 4).
-# Sanitizes every rule so Merge-CIPolicy / ConvertFrom-CIPolicy (and therefore CiTool.exe) accept the file.
-# It only edits Events-Allow.xml after a successful compile + merge test; CiTool.exe is never called and no policy is applied.
-# It also removes unsigned file-name rules ("Allow <file> by file attributes"), which match in any folder (-KeepFileNameRules).
+
 param(
     [string]$EventsXml = 'C:\WDAC\Source\Events-Allow.xml',
     [string]$BaseXml = 'C:\WDAC\Source\Base-Audit.xml',
@@ -13,11 +97,15 @@ param(
     [switch]$KeepFileNameRules
 )
 
+# Fail closed: every error is terminating
 $ErrorActionPreference = 'Stop'
+# ConfigCI is native in Windows PowerShell 5.1
 Import-Module ConfigCI -WarningAction SilentlyContinue -ErrorAction Stop
 
 $SiNs = 'urn:schemas-microsoft-com:sipolicy'
+# Attributes that identify a file; a file rule needs at least one of them
 $IdentityAttrs = 'Hash', 'FilePath', 'FileName', 'InternalName', 'FileDescription', 'ProductName', 'PackageFamilyName'
+# ID pattern per element type, and the prefix used when section 3 renames an ID that does not match
 $IdPattern = @{
     Allow      = '^(ID_ALLOW_[A-Z][_A-Z0-9]*|ID_FILE_[A-Z][_A-Z0-9]*)$'
     Deny       = '^(ID_DENY_[A-Z][_A-Z0-9]*|ID_FILE_[A-Z][_A-Z0-9]*)$'
@@ -26,11 +114,13 @@ $IdPattern = @{
 }
 $IdPrefix = @{ Allow = 'ID_ALLOW_'; Deny = 'ID_DENY_'; FileAttrib = 'ID_FILEATTRIB_'; Signer = 'ID_SIGNER_' }
 
+# One row per change or warning (Action FIXED / REMOVED / WARN) for the console table and the CSV log
 $Findings = New-Object System.Collections.Generic.List[object]
 function Add-Finding([string]$Action, [string]$Item, [string]$Detail) {
     $Findings.Add([pscustomobject]@{ Action = $Action; Item = $Item; Detail = $Detail })
 }
 
+# Short label for a finding: element name plus its ID, RuleID or SignerId
 function Get-Label($El) {
     foreach ($Name in 'ID', 'RuleID', 'SignerId') {
         $Value = $El.GetAttribute($Name)
@@ -39,10 +129,12 @@ function Get-Label($El) {
     return $El.LocalName
 }
 
+# Small XML helpers; $Doc and $Ns are set in the load section below
 function Get-SiNode([string]$XPath) { $Doc.SelectNodes($XPath, $Ns) }
 function Remove-SiNode($Node) { [void]$Node.ParentNode.RemoveChild($Node) }
 function New-IdSet { New-Object 'System.Collections.Generic.HashSet[string]' }
 
+# Removes repeated child references under one parent (same element name and same value of $Attr); the first is kept
 function Remove-DuplicateRefs($Parent, [string]$Attr) {
     $Seen = New-IdSet
     foreach ($Child in @($Parent.ChildNodes | Where-Object { $_.NodeType -eq 'Element' -and $_.HasAttribute($Attr) })) {
@@ -92,6 +184,7 @@ function Get-RuleProblem([System.Xml.XmlElement]$R) {
     return $null
 }
 
+# Writes the document indented with two spaces, as UTF-8 with a byte order mark
 function Save-SiDoc([System.Xml.XmlDocument]$D, [string]$Path) {
     $Settings = New-Object System.Xml.XmlWriterSettings
     $Settings.Indent = $true
@@ -108,6 +201,7 @@ function Test-SiSchema([System.Xml.XmlDocument]$D, [string]$XsdPath) {
     $Reader = [System.Xml.XmlReader]::Create($XsdPath)
     try { [void]$Set.Add($SiNs, $Reader) } finally { $Reader.Close() }
     $Set.Compile()
+    # The validation callback adds each message through a script-scope reference to $Messages; a clone is validated
     $script:SchemaMessages = $Messages
     $Handler = [System.Xml.Schema.ValidationEventHandler] { param($Sender, $Args2) $script:SchemaMessages.Add($Args2.Message) }
     $Copy = $D.CloneNode($true)
@@ -116,6 +210,8 @@ function Test-SiSchema([System.Xml.XmlDocument]$D, [string]$XsdPath) {
     return , $Messages
 }
 
+# Proves a file with the real tools inside $Work: compile it alone, then merge it with $BaseXml (base FIRST) and compile
+# the merged result. Returns the error messages (empty list = passed).
 function Test-Toolchain([string]$XmlPath, [string]$Work) {
     $Errors = New-Object System.Collections.Generic.List[string]
     try { ConvertFrom-CIPolicy -XmlFilePath $XmlPath -BinaryFilePath (Join-Path $Work 'events.cip') -ErrorAction Stop | Out-Null }
@@ -139,6 +235,8 @@ if ($Doc.DocumentElement.LocalName -ne 'SiPolicy' -or $Doc.DocumentElement.Names
 $Ns = New-Object System.Xml.XmlNamespaceManager $Doc.NameTable
 $Ns.AddNamespace('s', $SiNs)
 
+# The App Control schema shipped with Windows: its OptionType list gives the valid rule options for this build
+# (section 7), and it validates the result (section 9). Both are skipped when the file is missing.
 $XsdPath = Join-Path $env:SystemRoot 'schemas\CodeIntegrity\cipolicy.xsd'
 $XsdFound = Test-Path -LiteralPath $XsdPath
 $AllowedOptions = @()
@@ -236,6 +334,7 @@ foreach ($K in @(Get-SiNode '//s:EKUs/s:EKU')) { [void]$EkuIds.Add($K.GetAttribu
 
 foreach ($S in @(Get-SiNode '//s:Signers/s:Signer')) {
     $Problem = $null
+    # CertRoot must be TBS or Wellknown with a hex value; an unusual TBS hash length is only a warning
     $Roots = @($S.SelectNodes('s:CertRoot', $Ns))
     if ($Roots.Count -eq 0) { $Problem = 'signer has no CertRoot' }
     else {
@@ -264,6 +363,7 @@ foreach ($S in @(Get-SiNode '//s:Signers/s:Signer')) {
         Add-Finding 'FIXED' (Get-Label $S) 'Name was missing; set to the signer ID'
     }
 
+    # Drop references to FileAttrib rules that no longer exist, and duplicate references
     $Refs = @($S.SelectNodes('s:FileAttribRef', $Ns))
     if ($Refs.Count -gt 0) {
         $Kept = 0
@@ -276,6 +376,7 @@ foreach ($S in @(Get-SiNode '//s:Signers/s:Signer')) {
             else { $Kept++ }
         }
         if ($DroppedRefs.Count -gt 0) { Add-Finding 'REMOVED' "FileAttribRef (signer $($S.GetAttribute('ID')))" "reference(s) to missing or removed FileAttrib: $($DroppedRefs -join ', ')" }
+        # No valid FileAttrib left: without restrictions the signer would trust the whole publisher
         if ($Kept -eq 0) {
             if ($AllowPublisherFallback) {
                 Add-Finding 'WARN' (Get-Label $S) 'all of its FileAttrib restrictions were invalid - the signer now trusts EVERY file from this publisher (-AllowPublisherFallback)'
@@ -309,11 +410,13 @@ foreach ($Ref in @(Get-SiNode '//s:FileRuleRef')) {
 }
 foreach ($P in @(Get-SiNode '//*[s:FileRuleRef]')) { Remove-DuplicateRefs $P 'RuleID' }
 
+# Remove containers the removals above left empty
 foreach ($C in @(Get-SiNode '//s:AllowedSigners | //s:DeniedSigners | //s:FileRulesRef')) {
     if (-not $C.HasChildNodes) { Remove-SiNode $C }
 }
 
 # ---------------------------------------------------------------- 7. policy options
+#     Unknown options are only detected when cipolicy.xsd was found ($AllowedOptions is empty otherwise)
 $SeenOptions = New-IdSet
 foreach ($O in @(Get-SiNode '//s:Rules/s:Rule/s:Option')) {
     $Text = $O.InnerText.Trim()
@@ -352,6 +455,7 @@ if ($XsdFound) {
 else { Add-Finding 'WARN' 'Schema' "$XsdPath not found - schema validation was skipped" }
 
 # ---------------------------------------------------------------- report
+# Any FIXED or REMOVED finding means the XML in memory now differs from the file on disk
 $Changed = @($Findings | Where-Object { $_.Action -eq 'FIXED' -or $_.Action -eq 'REMOVED' }).Count -gt 0
 $Fixed = @($Findings | Where-Object Action -eq 'FIXED').Count
 $Removed = @($Findings | Where-Object Action -eq 'REMOVED').Count
@@ -368,6 +472,7 @@ Write-Host "Findings: $Fixed fixed, $Removed removed, $Warned warning(s). Log: $
 $Work = Join-Path ([IO.Path]::GetTempPath()) ('wdac_sanitize_' + [guid]::NewGuid().ToString('N'))
 New-Item -Path $Work -ItemType Directory -Force | Out-Null
 try {
+    # Unchanged: test the original file. Changed: save the sanitized copy in the temporary folder and test that copy.
     $Candidate = $EventsXml
     if ($Changed) {
         $Candidate = Join-Path $Work 'Events-Allow.sanitized.xml'
@@ -386,6 +491,7 @@ try {
         Write-Host "PASSED (-ReportOnly): the sanitized policy compiles and merges. $EventsXml was NOT modified." -ForegroundColor Yellow
     }
     else {
+        # Both tests passed: keep the original, then replace it with the sanitized copy
         $Backup = Join-Path (Split-Path -Parent $EventsXml) ([IO.Path]::GetFileNameWithoutExtension($EventsXml) + ".original-$(Get-Date -Format 'yyyyMMdd-HHmmss').xml")
         Copy-Item -LiteralPath $EventsXml -Destination $Backup -ErrorAction Stop
         Copy-Item -LiteralPath $Candidate -Destination $EventsXml -Force -ErrorAction Stop

@@ -1,9 +1,83 @@
+<#
+.SYNOPSIS
+    Validates the App Control Policy Wizard output (Base-Audit.xml) against this guide and fixes what it safely can,
+    proving the result with a real compile.
+
+.DESCRIPTION
+    Step 1.1 of the single-device flow: run right AFTER the App Control Policy Wizard saved Base-Audit.xml (Step 1) and
+    BEFORE 1_compile_and_deploy.ps1.
+
+    Windows PowerShell 5.1 edition: run it in an elevated "Windows PowerShell" console or ISE, NOT in pwsh 7
+    (#Requires -PSEdition Desktop). ConfigCI is a native Windows PowerShell 5.1 module, and the XML is read with
+    XmlDocument.Load so BOM-less UTF-8 files are decoded correctly.
+
+    Checks (each one becomes an OK / FIX / WARN / FAIL finding):
+      1. Multiple Policy Format: PolicyType is 'Base Policy' and PolicyID equals BasePolicyID. This cannot be fixed here:
+         a FAIL stops the script, and the policy must be recreated in the Wizard.
+      2. Rule options: the 10 required options ON (0, 2, 3, 6, 9, 10, 11, 13 Managed Installer, 16, 17) and the 5
+         forbidden options OFF (14, 15, 18, 19, 20). Each difference is a FIX.
+      3. Both recommended block lists merged: deny rules or denied signers in signing scenario 12 (user mode) and 131
+         (kernel mode). WARN when a scenario has none.
+      4. The 6 WSL deny rules of the Recommended User Mode Block Rules: WARN, or FIX (removed) with -AllowWSL.
+      5. With -ExcludedAppPattern: WARN when the pattern already matches the base policy text.
+
+    The findings are shown and saved to C:\WDAC\Logs\Base-Audit-Validate-<yyyyMMdd-HHmmss>.csv.
+
+    With no FIX findings, or with -ReportOnly, the file is only compile-tested and never changed. Otherwise the original
+    is first copied to <name>.wizard-original-<yyyyMMdd-HHmmss>.xml next to it, the fixes are applied with Set-RuleOption
+    and Remove-CIPolicyRule, and the result is compiled with ConvertFrom-CIPolicy in a temporary folder. If that compile
+    fails, the original is restored and the script stops.
+
+    It never calls CiTool.exe, so nothing is deployed and there is no Y/N prompt. A failed check stops the script with
+    a terminating 'STOP:' error.
+
+.PARAMETER BaseXml
+    Path of the Wizard base policy to check and fix. Default: C:\WDAC\Source\Base-Audit.xml.
+
+.PARAMETER AllowWSL
+    Removes the 6 WSL deny rules that the Recommended User Mode Block Rules add (bash.exe, lxrun.exe, LxssManager.dll,
+    wsl.exe, wslconfig.exe, wslhost.exe). Deny always beats allow, so without this switch WSL is blocked once the policy
+    is enforced. Default: off (the rules are reported as WARN and kept).
+
+.PARAMETER ExcludedAppPattern
+    Optional regular expression for the block-test application you intend to keep BLOCKED (e.g. 'Mozilla|Firefox').
+    WARN when the base policy text already matches it, because scripts 4 and 6 would then stop on a false positive.
+    Default: '' (the check is skipped).
+
+.PARAMETER ReportOnly
+    Shows and logs the findings and compile-tests the file as it is, but applies no fix. Default: off.
+
+.EXAMPLE
+    .\0_1_validate_base_policy.ps1 -ExcludedAppPattern 'Mozilla|Firefox'
+    Checks and fixes C:\WDAC\Source\Base-Audit.xml and warns if the block-test pattern already matches the policy.
+
+.EXAMPLE
+    .\0_1_validate_base_policy.ps1 -AllowWSL
+    Also removes the 6 WSL deny rules, so WSL keeps working once the policy is enforced.
+
+.EXAMPLE
+    .\0_1_validate_base_policy.ps1 -ReportOnly
+    Preview: shows what would be fixed and changes nothing in the policy XML.
+
+.OUTPUTS
+    Console findings table and status line; the findings CSV in C:\WDAC\Logs.
+
+.NOTES
+    File:      0_1_validate_base_policy.ps1
+    Step:      1.1 (Phase 2 - Baseline Audit Policy), after the Wizard (Step 1), before 1_compile_and_deploy.ps1
+    Authors:   dcodev1702
+    Created:   2026-10-23
+    Updated:   2026-12-01
+    Requires:  Windows PowerShell 5.1 (Desktop edition), elevated session, ConfigCI module (Set-RuleOption,
+               Remove-CIPolicyRule, ConvertFrom-CIPolicy)
+    Repo:      https://github.com/dcodev1702/STIG-WDAC-WIN11-25H2 (OCT_2026/scripts/pwsh_5.1)
+
+.LINK
+    https://github.com/dcodev1702/STIG-WDAC-WIN11-25H2/blob/main/OCT_2026/README.md
+#>
+
 #Requires -PSEdition Desktop
-# Windows PowerShell 5.1 edition - run in an elevated "Windows PowerShell" console or ISE (NOT pwsh 7).
-# Step 1.1: run right AFTER the App Control Policy Wizard saved Base-Audit.xml (Step 1) and BEFORE 1_compile_and_deploy.ps1.
-# Checks the Wizard output against this guide (multiple-policy format, rule options including Option 13 Managed Installer,
-# both recommended block lists) and fixes what it safely can. A backup is saved before any change, the result is proven
-# with a real compile, and CiTool.exe is never called (nothing is deployed).
+
 param(
     [string]$BaseXml = 'C:\WDAC\Source\Base-Audit.xml',
     # Remove the 6 WSL deny rules that the Recommended User Mode Block Rules add (bash.exe, lxrun.exe, LxssManager.dll,
@@ -15,7 +89,9 @@ param(
     [switch]$ReportOnly
 )
 
+# Fail closed: every error is terminating
 $ErrorActionPreference = 'Stop'
+# ConfigCI is native in Windows PowerShell 5.1
 Import-Module ConfigCI -WarningAction SilentlyContinue -ErrorAction Stop
 if (-not (Test-Path -LiteralPath $BaseXml)) { throw "STOP: $BaseXml not found. Create it with the App Control Policy Wizard first (Step 1)." }
 
@@ -39,8 +115,10 @@ $RequiredOff = @(
     [pscustomobject]@{ Rule = 19; Option = 'Enabled:Dynamic Code Security' }
     [pscustomobject]@{ Rule = 20; Option = 'Enabled:Revoked Expired As Unsigned' }
 )
+# FileName values of the WSL deny rules in the Recommended User Mode Block Rules
 $WslDenyFiles = 'bash.exe', 'lxrun.exe', 'LxssManager.dll', 'wsl.exe', 'wslconfig.exe', 'wslhost.exe'
 
+# One row per check (Status OK / FIX / WARN / FAIL) for the console table and the CSV log
 $Findings = New-Object System.Collections.Generic.List[object]
 function Add-Finding([string]$Status, [string]$Check, [string]$Detail) {
     $Findings.Add([pscustomobject]@{ Status = $Status; Check = $Check; Detail = $Detail })
@@ -50,6 +128,7 @@ function Add-Finding([string]$Status, [string]$Check, [string]$Detail) {
 $Doc = New-Object System.Xml.XmlDocument
 $Doc.Load($BaseXml)
 $Si = $Doc.SiPolicy
+# XPath queries need a prefix ('s') for the SiPolicy namespace
 $Ns = New-Object System.Xml.XmlNamespaceManager $Doc.NameTable
 $Ns.AddNamespace('s', 'urn:schemas-microsoft-com:sipolicy')
 
@@ -59,6 +138,7 @@ elseif (-not $Si.PolicyID -or $Si.PolicyID -ne $Si.BasePolicyID) { Add-Finding '
 else { Add-Finding 'OK' 'Multiple Policy Format' "Base Policy, PolicyID = BasePolicyID = $($Si.PolicyID)" }
 
 # 2. Rule options
+#    Compare the options present in the XML with the ON / OFF lists above; the fixes are applied further down
 $Opts = @($Si.Rules.Rule.Option)
 $ToEnable = @($RequiredOn | Where-Object { $Opts -notcontains $_.Option })
 $ToDisable = @($RequiredOff | Where-Object { $Opts -contains $_.Option })
@@ -67,6 +147,8 @@ foreach ($O in $ToDisable) { Add-Finding 'FIX' "Option $($O.Rule)" "$($O.Option)
 if ($ToEnable.Count + $ToDisable.Count -eq 0) { Add-Finding 'OK' 'Rule options' 'all 10 required options ON (incl. 13 Managed Installer); all 5 forbidden options OFF' }
 
 # 3. Both recommended block lists merged (Step 1, File Rules screen)
+#    Signing scenario 12 = user mode, 131 = kernel mode. A merged block list leaves deny file rules referenced in its
+#    scenario, or denied signers.
 $DenyIds = New-Object 'System.Collections.Generic.HashSet[string]'
 foreach ($D in @($Doc.SelectNodes('//s:FileRules/s:Deny', $Ns))) { [void]$DenyIds.Add($D.GetAttribute('ID')) }
 foreach ($Scenario in @(@{ Value = '12'; Name = 'Recommended User Mode Block Rules' }, @{ Value = '131'; Name = 'Recommended Kernel Mode Block Rules' })) {
@@ -96,8 +178,10 @@ $LogFile = Join-Path $LogDir "Base-Audit-Validate-$(Get-Date -Format 'yyyyMMdd-H
 $Findings | Export-Csv -LiteralPath $LogFile -NoTypeInformation
 Write-Host "Findings log: $LogFile" -ForegroundColor Cyan
 
+# A FAIL (wrong policy format) cannot be fixed by this script; the findings log is already written
 if (@($Findings | Where-Object Status -eq 'FAIL').Count -gt 0) { throw "STOP: $BaseXml is not a Multiple-Policy-Format base policy. Recreate it in the Wizard (Step 1) and re-run." }
 
+# Compiles the XML into a throw-away .cip in a temporary folder: proves ConvertFrom-CIPolicy accepts it, deploys nothing
 function Test-Compile([string]$XmlPath) {
     $Work = Join-Path ([IO.Path]::GetTempPath()) ('wdac_validate_' + [guid]::NewGuid().ToString('N'))
     New-Item -Path $Work -ItemType Directory -Force | Out-Null
@@ -108,6 +192,7 @@ function Test-Compile([string]$XmlPath) {
 $Fixes = @($Findings | Where-Object Status -eq 'FIX')
 $Warnings = @($Findings | Where-Object Status -eq 'WARN').Count
 $WarnText = if ($Warnings) { " Review the $Warnings WARN finding(s) above before continuing." } else { '' }
+# Nothing to fix, or -ReportOnly: compile-test the file as it is and stop without changing it
 if ($Fixes.Count -eq 0 -or $ReportOnly) {
     try { Test-Compile $BaseXml } catch { throw "STOP: $BaseXml does not compile: $($_.Exception.Message)" }
     if ($Fixes.Count -eq 0 -and -not $Warnings) { Write-Host "PASSED: $BaseXml matches this guide and compiles. No changes were needed." -ForegroundColor Green }
@@ -116,12 +201,15 @@ if ($Fixes.Count -eq 0 -or $ReportOnly) {
     return
 }
 
+# Back up the Wizard original, then apply the fixes: missing options ON, forbidden options deleted, WSL deny rules
+# removed (-AllowWSL only)
 $Backup = Join-Path (Split-Path -Parent $BaseXml) ([IO.Path]::GetFileNameWithoutExtension($BaseXml) + ".wizard-original-$(Get-Date -Format 'yyyyMMdd-HHmmss').xml")
 Copy-Item -LiteralPath $BaseXml -Destination $Backup -ErrorAction Stop
 foreach ($O in $ToEnable) { Set-RuleOption -FilePath $BaseXml -Option $O.Rule -ErrorAction Stop }
 foreach ($O in $ToDisable) { Set-RuleOption -FilePath $BaseXml -Option $O.Rule -Delete -ErrorAction Stop }
 if ($AllowWSL) { foreach ($R in $WslRules) { Remove-CIPolicyRule -FilePath $BaseXml -Id $R.GetAttribute('ID') -ErrorAction Stop | Out-Null } }
 
+# Prove the fixed file compiles; if it does not, put the original back
 try { Test-Compile $BaseXml }
 catch {
     Copy-Item -LiteralPath $Backup -Destination $BaseXml -Force

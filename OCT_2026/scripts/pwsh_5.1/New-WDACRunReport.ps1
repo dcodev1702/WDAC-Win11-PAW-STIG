@@ -1,14 +1,79 @@
-# Works in PowerShell 7 and Windows PowerShell 5.1 (no ConfigCI needed) - run elevated, after (or during) the workflow.
-# Builds ONE self-contained HTML run report (inline CSS, no scripts, no external resources) from the guide's working folders
-# and the live system. No application names are hard-coded.
-#   - STIG values: current, plus every value found in C:\WDAC\Logs transcripts (= the stage-by-stage progression)
-#   - active custom policies (CiTool), each policy XML stage, compiled .cip hashes
-#   - every FilePath rule and whether Windows will honor it (admin-writable-only check)
-#   - managed installer (MECM / Intune) readiness
-#   - latest 0_1 / 3_1 findings, and EVERY 3076 / 3077 event (via Export-CIEventEvidence.ps1)
-#
-#   .\New-WDACRunReport.ps1
-#   .\New-WDACRunReport.ps1 -BlockTestPattern 'MyBlockedApp' -NotesMarkdown 'C:\WDAC\Logs\My-Run-Notes.md'
+<#
+.SYNOPSIS
+    Builds ONE self-contained HTML run report of the App Control (WDAC) flow: STIG values over time, policies, FilePath
+    rule verdicts, managed installer readiness, script findings and every 3076 / 3077 event.
+
+.DESCRIPTION
+    Step 8.5 (optional) of the single-device App Control for Business (WDAC) flow; it can be run after, or during, the
+    workflow. It reads the guide's working folders (C:\WDAC\Source, Compiled, Events, Logs) and the live system. No
+    application names are hard-coded. Sections:
+    - STIG values: Win32_DeviceGuard now, plus every value found in the C:\WDAC\Logs\*.log transcripts (the stage-by-stage
+      progression).
+    - Active custom policies (CiTool --list-policies); each policy XML stage (Base-Audit.xml, Base-Audit-Merged.xml,
+      Base-Enforce.xml) and supplemental policy XML in C:\WDAC\Source with Audit Mode, Managed Installer, rule counts,
+      options and SHA-256; every .cip in C:\WDAC\Compiled with its SHA-256.
+    - Every FilePath rule of the latest base stage and the supplemental XMLs, and whether Windows will honor it
+      (admin-writable-only folder by its current ACL, user-writable, runtime check disabled in that policy, or not found).
+    - Managed installer (MECM / Intune) readiness: CcmExec, IntuneManagementExtension, the AppLocker ManagedInstaller rule
+      collection, AppIDSvc and AppLockerFltr.
+    - The latest 0_1 (Base-Audit-Validate-*.csv) and 3_1 (Events-Allow-Sanitize-*.csv) findings.
+    - EVERY 3076 / 3077 event, via Export-CIEventEvidence.ps1 in the same folder: audit 3076 from
+      C:\WDAC\Events\PAW-Audit-3076.evtx, screening 3076 since C:\WDAC\Events\ScreenStart.txt, and enforced 3077 since
+      -EnforcedSince. 3077 rows that match -BlockTestPattern are "Expected (block-test app)"; all others are "Review".
+    - Artifacts: C:\WDAC\Source and C:\WDAC\Events files with SHA-256, the C:\WDAC\Logs file list, and optional run notes.
+
+    The HTML has inline CSS, no scripts and no external resources; it follows the light/dark preference and prints. The
+    event exports are kept next to the report as <report name>-audit-3076, -screen-3076 and -enforced-3077 .csv / .md.
+    The script only reads policies and logs (CiTool is used for --list-policies only); it creates C:\WDAC\Logs if needed.
+
+.PARAMETER OutHtml
+    Path of the HTML report; its folder must exist. Default: C:\WDAC\Logs\WDAC-Run-Report-<yyyyMMdd-HHmmss>.html.
+
+.PARAMETER Title
+    Report title (page title and heading). Default: 'App Control (WDAC) STIG Run Report'.
+
+.PARAMETER BlockTestPattern
+    Optional regex for the application you intend to keep BLOCKED. It is matched against the file, process, publisher
+    and product name of each 3077 row; matching rows are labeled "Expected (block-test app)". Default: '' (every row is
+    marked for review).
+
+.PARAMETER NotesMarkdown
+    Optional Markdown file (for example your own run notes) rendered at the end of the report: headings, tables, lists,
+    code blocks, inline code, bold, italics and links. Skipped when the file does not exist. Default: none.
+
+.PARAMETER EnforcedSince
+    Start of the enforced window for 3077 events. Default: the time the newest
+    C:\WDAC\Compiled\PAW-WDAC-Enforced_v*.cip archive was written; without one, the 3077 section reports that no enforced
+    policy is compiled yet.
+
+.EXAMPLE
+    .\New-WDACRunReport.ps1
+    Writes C:\WDAC\Logs\WDAC-Run-Report-<timestamp>.html; every 3077 row is marked for review.
+
+.EXAMPLE
+    .\New-WDACRunReport.ps1 -BlockTestPattern 'MyBlockedApp' -NotesMarkdown 'C:\WDAC\Logs\My-Run-Notes.md'
+    Labels the block-test app's 3077 rows as expected and appends your run notes.
+
+.EXAMPLE
+    .\New-WDACRunReport.ps1 -OutHtml 'C:\WDAC\Logs\PAW01-Run-Report.html' -EnforcedSince (Get-Date).AddHours(-2)
+    Writes the report to a fixed name and lists only the 3077 blocks of the last two hours.
+
+.OUTPUTS
+    None. Writes the HTML report and the event .csv / .md files, then prints the report path and a one-line summary.
+
+.NOTES
+    File:      New-WDACRunReport.ps1
+    Step:      8.5 (optional) - run report and STIG audit evidence, after (or during) the flow
+    Authors:   dcodev1702
+    Created:   2026-10-23
+    Updated:   2026-12-01
+    Requires:  PowerShell 7 or Windows PowerShell 5.1 (identical copy in both folders); run elevated (not checked by the
+               script). CiTool.exe (Windows 11 22H2 or later) and Export-CIEventEvidence.ps1 next to this script. No ConfigCI.
+    Repo:      https://github.com/dcodev1702/STIG-WDAC-WIN11-25H2 (OCT_2026/scripts and OCT_2026/scripts/pwsh_5.1)
+
+.LINK
+    https://github.com/dcodev1702/STIG-WDAC-WIN11-25H2/blob/main/OCT_2026/README.md
+#>
 param(
     [string]$OutHtml,
     [string]$Title = 'App Control (WDAC) STIG Run Report',
@@ -21,6 +86,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+# Report path; the event CSV / MD exports share its base name ($OutBase-<suffix>), and the exporter must sit next to this script
 $Stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 New-Item -Path 'C:\WDAC\Logs' -ItemType Directory -Force | Out-Null
 if (-not $OutHtml) { $OutHtml = "C:\WDAC\Logs\WDAC-Run-Report-$Stamp.html" }
@@ -28,11 +94,13 @@ $OutDir = Split-Path -Parent $OutHtml
 $OutBase = Join-Path $OutDir ([IO.Path]::GetFileNameWithoutExtension($OutHtml))
 $Exporter = Join-Path $PSScriptRoot 'Export-CIEventEvidence.ps1'
 
+# Esc HTML-encodes text taken from files, events and the system; Badge renders a coloured status pill (ok / warn / bad)
 function Esc([string]$s) { [System.Net.WebUtility]::HtmlEncode($s) }
 function Badge([string]$Kind, [string]$Text) { "<span class=`"badge $Kind`">$(Esc $Text)</span>" }
 function Get-Sha([string]$Path) { (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash }
 
 # Renders objects as a table; columns whose name matches -Mono are monospaced (hashes, paths)
+# -Raw lets cells that start with a Badge <span> through unencoded; every other cell is HTML-encoded
 function ConvertTo-HtmlTable($Objects, [string[]]$Columns, [string]$Mono = 'SHA|Hash|GUID|PolicyID|ActivityId|File|Process|Path', [switch]$Raw) {
     $Rows = @($Objects | Where-Object { $_ })
     if ($Rows.Count -eq 0) { return '<p class="muted">None.</p>' }
@@ -56,7 +124,10 @@ function ConvertTo-HtmlTable($Objects, [string[]]$Columns, [string]$Mono = 'SHA|
 }
 
 # ---------------------------------------------------------------- minimal Markdown -> HTML (headings, tables, lists, code, inline)
+# $Sep (char 1) stands in for an escaped pipe (\|) while a table row is split into cells
 $Sep = [string][char]1
+# Inline Markdown: code spans are swapped for char 2 / char 3 placeholders first, so HTML-encoding and the link, bold and
+# italic rules never touch code; the spans are put back (encoded) at the end
 function Convert-Inline([string]$Text) {
     $Codes = New-Object System.Collections.Generic.List[string]
     $Text = [regex]::Replace($Text, '`([^`]+)`', { param($m) $Codes.Add($m.Groups[1].Value); [string][char]2 + ($Codes.Count - 1) + [string][char]3 })
@@ -74,6 +145,8 @@ function Split-Row([string]$Line) {
     $t = $t.Replace('\|', $Sep)
     return @($t.Split('|') | ForEach-Object { $_.Replace($Sep, '\|').Trim() })
 }
+# Block Markdown, line by line: fenced code, headings (# -> h2 ... capped at h5), pipe tables, nested lists (2 spaces per
+# level; $Open is the stack of open <ul>/<ol>), indented list continuation, rules (---) and paragraphs
 function Convert-Markdown([string[]]$Lines) {
     $sb = New-Object System.Text.StringBuilder
     $Open = New-Object System.Collections.Generic.List[string]
@@ -126,19 +199,24 @@ function Convert-Markdown([string[]]$Lines) {
 }
 
 # ---------------------------------------------------------------- live system state
+# STIG values now (V-243450 kernel mode, V-243451 user mode); PASS needs 2 / 2
 $DG = Get-CimInstance -ClassName Win32_DeviceGuard -Namespace root\Microsoft\Windows\DeviceGuard
 $Kmci = [int]$DG.CodeIntegrityPolicyEnforcementStatus
 $Umci = [int]$DG.UsermodeCodeIntegrityPolicyEnforcementStatus
 $Pass = ($Kmci -eq 2 -and $Umci -eq 2)
 $OS = Get-CimInstance Win32_OperatingSystem
+# Smart App Control (VerifiedAndReputablePolicyState): 0 = Off, 1 = On, 2 = Evaluation
 $Sac = (Get-ItemProperty -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\CI\Policy' -ErrorAction SilentlyContinue).VerifiedAndReputablePolicyState
 $SacText = switch ($Sac) { 0 { 'Off' } 1 { 'On' } 2 { 'Evaluation' } default { 'Not reported' } }
+# Custom (non-system) policies only; a policy is Base when PolicyID = BasePolicyID
 $Policies = @((& "$env:SystemRoot\System32\CiTool.exe" --list-policies -json | ConvertFrom-Json).Policies | Where-Object { -not $_.IsSystemPolicy } | ForEach-Object {
     [pscustomobject]@{ FriendlyName = $_.FriendlyName; Type = $(if ($_.PolicyID -eq $_.BasePolicyID) { 'Base' } else { 'Supplemental' }); VersionString = $_.VersionString; PolicyID = $_.PolicyID; BasePolicyID = $_.BasePolicyID; IsEnforced = $_.IsEnforced; IsAuthorized = $_.IsAuthorized }
 })
 function StigText([int]$v) { switch ($v) { 0 { 'OFF' } 1 { 'AUDIT' } 2 { 'ENFORCING' } default { 'UNKNOWN' } } }
 
 # ---------------------------------------------------------------- STIG values recorded in transcripts
+# Per transcript: 'Start time: yyyyMMddHHmmss' dates it, a 'PS ...>' prompt line names the command that follows, and a
+# reading is either a 7_DISA_STIG_CHECK.ps1 results-table row pair or the Format-List pair printed by scripts 0, 2 and 4
 $History = New-Object System.Collections.Generic.List[object]
 foreach ($T in @(Get-ChildItem -Path 'C:\WDAC\Logs' -Filter '*.log' -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTime)) {
     $Lines = @(Get-Content -LiteralPath $T.FullName -ErrorAction SilentlyContinue)
@@ -165,6 +243,7 @@ foreach ($T in @(Get-ChildItem -Path 'C:\WDAC\Logs' -Filter '*.log' -File -Error
 $History = @($History | Sort-Object TranscriptStart, Seq) + @([pscustomobject]@{ Transcript = '(live, report time)'; TranscriptStart = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'); Command = 'Win32_DeviceGuard'; KMCI = "$Kmci ($(StigText $Kmci))"; UMCI = "$Umci ($(StigText $Umci))" })
 
 # ---------------------------------------------------------------- policy XML stages + supplemental XMLs
+# One summary row per policy XML; the loaded document is kept (Doc) for the FilePath check below
 function Get-PolicySummary([string]$Path) {
     $Doc = New-Object System.Xml.XmlDocument
     $Doc.Load($Path)
@@ -180,6 +259,8 @@ function Get-PolicySummary([string]$Path) {
         Options = ($Opts | Sort-Object) -join ', '; SHA256 = Get-Sha $Path; Doc = $Doc
     }
 }
+# The three stages in flow order (those that exist), then every other XML in C:\WDAC\Source whose PolicyType is
+# Supplemental Policy (Base-* and Events-Allow* files excluded)
 $StageFiles = @('Base-Audit.xml', 'Base-Audit-Merged.xml', 'Base-Enforce.xml') | ForEach-Object { Join-Path 'C:\WDAC\Source' $_ } | Where-Object { Test-Path -LiteralPath $_ }
 $SuppFiles = @(Get-ChildItem -Path 'C:\WDAC\Source' -Filter '*.xml' -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -notmatch '^(Base-|Events-Allow)' } | Where-Object {
     $d = New-Object System.Xml.XmlDocument; try { $d.Load($_.FullName); $d.SiPolicy.PolicyType -eq 'Supplemental Policy' } catch { $false } } | ForEach-Object { $_.FullName })
@@ -188,6 +269,8 @@ $Compiled = @(Get-ChildItem -Path 'C:\WDAC\Compiled' -Filter '*.cip' -File -Erro
     [pscustomobject]@{ File = $_.Name; Bytes = '{0:N0}' -f $_.Length; Written = $_.LastWriteTime.ToString('yyyy-MM-dd HH:mm:ss'); SHA256 = Get-Sha $_.FullName } })
 
 # ---------------------------------------------------------------- FilePath rules and whether they are honored
+# Admin-only = no Allow ACE grants a write-type right to anyone but SYSTEM, Administrators, TrustedInstaller or CREATOR OWNER
+# (268435456 / 1073741824 = GENERIC_ALL / GENERIC_WRITE). $null = the folder does not exist.
 function Test-AdminOnly([string]$Folder) {
     if (-not (Test-Path -LiteralPath $Folder)) { return $null }
     $W = @((Get-Acl -LiteralPath $Folder).Access | Where-Object {
@@ -195,12 +278,14 @@ function Test-AdminOnly([string]$Folder) {
         "$($_.IdentityReference)" -notmatch 'SYSTEM|Administrators|TrustedInstaller|CREATOR OWNER' })
     return ($W.Count -eq 0)
 }
+# Only the latest base stage that exists (Base-Enforce.xml, else Base-Audit-Merged.xml, else Base-Audit.xml) plus supplementals
 $PathRules = New-Object System.Collections.Generic.List[object]
 $Latest = $Stages | Where-Object { $_.PolicyType -eq 'Base Policy' } | Select-Object -Last 1
 foreach ($P in @($Latest) + @($Stages | Where-Object { $_.PolicyType -eq 'Supplemental Policy' })) {
     if (-not $P) { continue }
     $NoRuntimeCheck = @($P.Doc.SiPolicy.Rules.Rule.Option) -contains 'Disabled:Runtime FilePath Rule Protection'
     foreach ($R in @($P.Doc.SiPolicy.FileRules.Allow | Where-Object { $_ -and $_.FilePath })) {
+        # Expand the policy path macros, then test the folder in front of the first wildcard (or the file's parent folder)
         $Expanded = $R.FilePath -replace '%OSDRIVE%', $env:SystemDrive -replace '%WINDIR%', $env:windir -replace '%SYSTEM32%', "$env:windir\System32"
         $Probe = if ($Expanded.Contains('*')) { $Expanded.Substring(0, $Expanded.IndexOf('*')) } else { $Expanded }
         $Folder = if ($Probe.EndsWith('\')) { $Probe.TrimEnd('\') } else { Split-Path -Parent $Probe }
@@ -211,6 +296,8 @@ foreach ($P in @($Latest) + @($Stages | Where-Object { $_.PolicyType -eq 'Supple
 }
 
 # ---------------------------------------------------------------- managed installer readiness
+# Option 13 only works with an AppLocker ManagedInstaller rule collection and running AppIDSvc / AppLockerFltr;
+# a failing Get-AppLockerPolicy is reported as "Not configured"
 function Get-ServiceState([string]$Name) { $S = Get-Service -Name $Name -ErrorAction SilentlyContinue; if ($S) { "$($S.Status) / $($S.StartType)" } else { 'Not installed' } }
 $AppLockerDoc = try { [xml](Get-AppLockerPolicy -Effective -Xml -ErrorAction Stop) } catch { $null }
 $MiCollection = if ($AppLockerDoc) { @($AppLockerDoc.AppLockerPolicy.RuleCollection | Where-Object { $_.Type -eq 'ManagedInstaller' }) | Select-Object -First 1 }
@@ -232,22 +319,26 @@ $Sanitize = Get-LatestCsv 'Events-Allow-Sanitize-*.csv'
 # ---------------------------------------------------------------- events (every 3076 / 3077), via the exporter
 function Get-Evidence([hashtable]$ExporterArgs, [string]$Suffix) {
     if (-not (Test-Path -LiteralPath $Exporter)) { return $null }
+    # 6>$null hides the exporter's Write-Host summary (information stream); its CSV is read back below
     $Csv = "$OutBase-$Suffix.csv"
     & $Exporter @ExporterArgs -OutCsv $Csv -OutMd "$OutBase-$Suffix.md" 6>$null | Out-Null
     # The unary comma keeps an empty result an (empty) array instead of $null, so "0 events" is not reported as "no data"
     if ((Test-Path -LiteralPath $Csv) -and (Get-Item -LiteralPath $Csv).Length -gt 0) { return , @(Import-Csv -LiteralPath $Csv) } else { return , @() }
 }
 $EvCols = 'TimeCreated', 'RecordId', 'Location', 'File', 'Process', 'Publisher', 'Issuer', 'OriginalFileName', 'FileVersion', 'ValidatedSigningLevel', 'Status', 'SHA256Authenticode', 'SHA256Flat', 'PolicyName', 'ActivityId'
+# $null = that stage has no data yet (no export, no screening window, no enforced policy); an empty array = 0 events
 $AuditEvtx = 'C:\WDAC\Events\PAW-Audit-3076.evtx'
 $Audit = if (Test-Path -LiteralPath $AuditEvtx) { Get-Evidence @{ EvtxPath = $AuditEvtx; EventId = 3076 } 'audit-3076' } else { $null }
 $ScreenFile = 'C:\WDAC\Events\ScreenStart.txt'
 $ScreenStart = if (Test-Path -LiteralPath $ScreenFile) { [datetime]::Parse((Get-Content -LiteralPath $ScreenFile -Raw).Trim()) } else { $null }
 $Screen = if ($ScreenStart) { Get-Evidence @{ StartTime = $ScreenStart; EventId = 3076 } 'screen-3076' } else { $null }
+# Default enforced window: since the newest enforced .cip archive was written by 6_enforce_policy.ps1
 if (-not $PSBoundParameters.ContainsKey('EnforcedSince')) {
     $Enf = Get-ChildItem -Path 'C:\WDAC\Compiled' -Filter 'PAW-WDAC-Enforced_v*.cip' -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTime | Select-Object -Last 1
     if ($Enf) { $EnforcedSince = $Enf.LastWriteTime }
 }
 $Blocks = if ($EnforcedSince) { Get-Evidence @{ StartTime = $EnforcedSince; EventId = 3077 } 'enforced-3077' } else { $null }
+# Label each 3077: Expected when -BlockTestPattern matches its file, process, publisher or product name; otherwise Review
 $Expected = @(); $Unexpected = @()
 if ($Blocks) {
     foreach ($B in $Blocks) {
@@ -260,13 +351,16 @@ if ($Blocks) {
 # ---------------------------------------------------------------- artifacts
 $Inventory = foreach ($Dir in 'C:\WDAC\Source', 'C:\WDAC\Events') { Get-ChildItem -Path $Dir -File -ErrorAction SilentlyContinue | Sort-Object Name | ForEach-Object { [pscustomobject]@{ File = $_.FullName; Bytes = '{0:N0}' -f $_.Length; Written = $_.LastWriteTime.ToString('yyyy-MM-dd HH:mm:ss'); SHA256 = Get-Sha $_.FullName } } }
 $LogFiles = @(Get-ChildItem -Path 'C:\WDAC\Logs' -File -ErrorAction SilentlyContinue | Sort-Object Name | ForEach-Object { [pscustomobject]@{ File = $_.Name; Bytes = '{0:N0}' -f $_.Length; Written = $_.LastWriteTime.ToString('yyyy-MM-dd HH:mm:ss') } })
+# Optional run notes, read as UTF-8 and rendered with the Markdown converter above
 $NotesHtml = if ($NotesMarkdown -and (Test-Path -LiteralPath $NotesMarkdown)) { Convert-Markdown ([IO.File]::ReadAllLines($NotesMarkdown, [Text.Encoding]::UTF8)) } else { '' }
 
 # ---------------------------------------------------------------- HTML
+# Header cards: both STIG values, the screening count and the enforced blocks (a dash when that stage has no data yet)
 $KCls = if ($Kmci -eq 2) { 'ok' } else { 'bad' }; $UCls = if ($Umci -eq 2) { 'ok' } else { 'bad' }
 $Verdict = if ($Pass) { Badge 'ok' 'V-243450 & V-243451 PASS' } else { Badge 'bad' 'STIG OPEN' }
 $BlockCard = if ($null -eq $Blocks) { '<p class="v">&ndash;</p><p class="d">No enforced policy compiled yet</p>' } else { "<p class=`"v $(if ($Unexpected.Count) { 'bad' } else { 'ok' })`">$($Unexpected.Count)</p><p class=`"d`">3077 to review &middot; $($Expected.Count) expected (block-test app)</p>" }
 $ScreenCard = if ($null -eq $Screen) { '<p class="v">&ndash;</p><p class="d">No screening window yet</p>' } else { "<p class=`"v $(if ($Screen.Count) { 'bad' } else { 'ok' })`">$($Screen.Count)</p><p class=`"d`">new 3076 since $($ScreenStart.ToString('yyyy-MM-dd HH:mm:ss'))</p>" }
+# Inline stylesheet: light by default, dark through prefers-color-scheme or data-theme="dark", print styles; no external files
 $Css = @'
 :root{--bg:#f6f7f9;--panel:#fff;--ink:#1b1f24;--muted:#5b6470;--line:#dfe3e8;--accent:#0f6cbd;--ok:#107c10;--ok-bg:#e8f5e8;--bad:#b10e1c;--bad-bg:#fde7e9;--warn:#8a5300;--warn-bg:#fff4ce;--code-bg:#f0f2f5;--th:#eef1f5}
 @media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--bg:#111418;--panel:#1a1f25;--ink:#e6e9ed;--muted:#9aa4b1;--line:#2c333c;--accent:#4aa3ff;--ok:#6ccb5f;--ok-bg:#16301a;--bad:#ff7b84;--bad-bg:#3a1a1e;--warn:#ffd166;--warn-bg:#3a3014;--code-bg:#232a32;--th:#222931}}
@@ -290,6 +384,7 @@ details{border:1px solid var(--line);border-radius:12px;padding:10px 14px;margin
 nav ol{columns:2;column-gap:32px;margin:6px 0 0}@media (max-width:640px){nav ol{columns:1}}footer{color:var(--muted);font-size:12.5px;text-align:center}
 @media print{body{background:#fff}details:not([open])>*:not(summary){display:none}}
 '@
+# The whole page as one expandable here-string; dynamic text goes through Esc or ConvertTo-HtmlTable
 $Html = @"
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -333,6 +428,7 @@ $(if ($NotesHtml) { "<section id=`"notes`"><h2>Run notes</h2><p class=`"muted`">
 <footer>Self-contained report &middot; no external resources &middot; New-WDACRunReport.ps1</footer>
 </div></body></html>
 "@
+# Write the report, then print its path and a one-line summary
 Set-Content -LiteralPath $OutHtml -Value $Html -Encoding UTF8
 Write-Host "Report: $OutHtml ($('{0:N0}' -f (Get-Item -LiteralPath $OutHtml).Length) bytes)" -ForegroundColor Green
 Write-Host "STIG $Kmci / $Umci | screening 3076: $(if ($null -eq $Screen) { 'n/a' } else { $Screen.Count }) | 3077: $(if ($null -eq $Blocks) { 'n/a' } else { "$($Blocks.Count) ($($Unexpected.Count) to review)" })" -ForegroundColor Cyan

@@ -10,12 +10,12 @@
          communicates over the Hyper-V VMBus without requiring an IP address or WinRM.
 
     Modifications performed before joining the domain:
-      - Verifies Administrator privileges.
-      - Repairs Windows 11 24H2/25H2 XAML/CBS AppX registrations if needed.
-      - Resets WSUS SusClientId / SusClientIdValidation keys (prevents duplicate clone reporting).
+      - Verifies Administrator privileges and stops if the VM is already in the domain.
+      - Resets the WSUS client identity (SusClientId, SusClientIdValidation, PingID, AccountDomainSid)
+        so cloned VMs don't report to WSUS as one computer.
       - Optionally configures DNS Server IPs and sets the DNS connection suffix to skynet-home.local.
       - Synchronizes the system clock via Windows Time (w32tm) to prevent Kerberos skew errors.
-      - Validates DNS SRV & A record resolution for skynet-home.local before attempting join.
+      - Validates that the domain controller LDAP SRV record (_ldap._tcp.dc._msdcs.<domain>) resolves before attempting the join.
       - Renames the computer and joins skynet-home.local using lorenzo@skynet-home.local in a single reboot.
 
 .PARAMETER NewComputerName
@@ -54,6 +54,21 @@
 .EXAMPLE
     # Run from the Hyper-V Host into the guest VM using PowerShell Direct:
     .\Join-SkynetDomain.ps1 -TargetVMName "Win11-Lab-01" -NewComputerName "SKYNET-W11-01" -DnsServers @("192.168.1.10")
+
+.EXAMPLE
+    # Preview what would change, without renaming or joining:
+    .\Join-SkynetDomain.ps1 -NewComputerName "PAW01" -WhatIf
+
+.NOTES
+    File:      Join-SkynetDomain.ps1
+    Role:      lab helper - prepares a cloned Hyper-V VM and joins it to the lab domain (not part of the WDAC flow)
+    Authors:   dcodev1702
+    Created:   2026-10-23
+    Updated:   2026-12-01
+    Requires:  elevated PowerShell (#Requires -RunAsAdministrator); in the guest: NetAdapter, DnsClient and
+               W32Time; with -TargetVMName: the Hyper-V host and PowerShell Direct (Invoke-Command -VMName).
+               Prompts for the domain credential (and, with -TargetVMName, the guest's local Administrator).
+    Repo:      https://github.com/dcodev1702/STIG-WDAC-WIN11-25H2 (OCT_2026/virtual_machine)
 #>
 
 #Requires -RunAsAdministrator
@@ -174,6 +189,7 @@ $GuestConfigurationBlock = {
     # 7. Rename Computer and Join Domain
     Write-Host "[6/6] Joining domain '$DomainName' as '$NewComputerName' using account '$($DomainCredential.UserName)'..." -ForegroundColor Yellow
 
+    # Rename and join in ONE Add-Computer call, so a single reboot completes both
     $addComputerParams = @{
         DomainName = $DomainName
         Credential = $DomainCredential
@@ -181,6 +197,7 @@ $GuestConfigurationBlock = {
         ErrorAction = 'Stop'
     }
 
+    # Only pass -NewName when the name really changes (a re-run after a rename joins without renaming again)
     if ($env:COMPUTERNAME -ine $NewComputerName) {
         $addComputerParams['NewName'] = $NewComputerName
     }
@@ -205,6 +222,7 @@ $GuestConfigurationBlock = {
 Write-Host "Prompting for Active Directory credentials for '$DomainUser'..." -ForegroundColor Cyan
 $DomainCredential = Get-Credential -UserName $DomainUser -Message "Enter password for $DomainUser to join $DomainName"
 
+# The guest block takes a [bool]: restart after the join unless -NoRestart was given
 $ShouldRestart = -not $NoRestart.IsPresent
 
 if (-not [string]::IsNullOrWhiteSpace($TargetVMName)) {

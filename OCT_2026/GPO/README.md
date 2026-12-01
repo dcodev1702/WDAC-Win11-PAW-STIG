@@ -552,9 +552,9 @@ The earlier two-package flow was proven this way in the lab in October 2026: a f
 | `4_GPO_validate_gpos.ps1` | `-Mode Audit\|Enforce\|Both` (none = both, a GPO not published yet is OK) · `-TargetOU` · GPO names |
 | `5_GPO_validate_endpoint.ps1` | `-ComputerName` (this computer, checked locally without WinRM; other names use WinRM) · `-ExpectedMode` (from the enabled link) · `-BlockTestPattern` (`''`) · `-TargetOU` · GPO names |
 | `5_1_GPO_harvest_audit_events.ps1` | `-Since LastBoot\|AuditActivation` (`LastBoot`) · `-StartTime` · `-Level FilePublisher\|SignedVersion\|Publisher\|Hash` (`FilePublisher`) · `-Fallback` (`Hash`) · `-ExcludedAppPattern` (`''`) · `-BaseXml` (the published Audit package's XML) · `-ReportOnly` · `-NoConfirm` · `-TargetOU` · GPO names |
-| `6_GPO_rollback.ps1` | **`-Action DisableLinks\|RemovePolicy\|RemoveGpos`** · `-ComputerName` · `-Force` · `-NoConfirm` · `-WhatIf` |
+| `6_GPO_rollback.ps1` | **`-Action DisableLinks\|RemovePolicy\|RemoveGpos`** · `-ComputerName` (this computer) · `-TargetOU` · `-AuditGpoName` · `-EnforceGpoName` · `-Force` · `-NoConfirm` · `-WhatIf` |
 | `Deploy-WDACPolicy.ps1` *(endpoint, run by the GPO)* | `-Mode Audit\|Enforce` · `-PayloadPath` (its own folder) · `-NoConfirm` (always passed by the GPO) |
-| `WDAC-GPO-Common.ps1`, `WDAC-Harvest.ps1`, `WDAC-Harvest-Worker.ps1`, `WDAC-Version.ps1`, `WDAC-Confirm.ps1` *(helpers)* | Dot-sourced or started by the steps. `WDAC-Version.ps1` and `WDAC-Confirm.ps1` are identical to the copies in `C:\WDAC\config\scripts\`. |
+| `WDAC-GPO-Common.ps1`, `WDAC-Harvest.ps1`, `WDAC-Harvest-Worker.ps1`, `WDAC-Version.ps1`, `WDAC-Confirm.ps1` *(helpers)* | Dot-sourced or started by the steps. `WDAC-Version.ps1` and `WDAC-Confirm.ps1` are byte-identical to the copies in `OCT_2026/scripts/` and `OCT_2026/scripts/pwsh_5.1/`; keep all three in step. |
 | `tests\Test-WdacGpoPortability.ps1`, `tests\Test-WdacHarvest.ps1` *(change nothing)* | `-KitPath` (`..\policy`) · `-ScriptsPath` (`..\scripts`) · `-WorkRoot` (`%TEMP%\…-<stamp>`). Keep `-WorkRoot` short: Windows PowerShell 5.1 can't write the simulated SYSVOL paths past 260 characters. |
 
 ## Appendix B — What the GPOs Contain

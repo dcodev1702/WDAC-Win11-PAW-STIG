@@ -1,9 +1,51 @@
-# Official DISA STIG Check (Windows PowerShell 5.1 edition - must be run in an elevated session)
-# Microsoft Windows PAW STIG - App Control for Business (WDAC):
-#   V-243450 (STIG ID WPAW-00-001050, CAT II)  Win32_DeviceGuard CodeIntegrityPolicyEnforcementStatus         = 2
-#   V-243451 (STIG ID WPAW-00-001060, CAT II)  Win32_DeviceGuard UsermodeCodeIntegrityPolicyEnforcementStatus = 2
-# Values: 0 = OFF, 1 = AUDIT, 2 = ENFORCING (DISA: Not Configured / Audit / Enforced); only 2 passes. The report also shows the
-# system, the active App Control policies (CiTool) and, per finding, which policy produces the value and what to do next.
+<#
+.SYNOPSIS
+    Official DISA STIG check for App Control for Business (WDAC): reads Win32_DeviceGuard for V-243450 (kernel-mode) and
+    V-243451 (user-mode code integrity) and explains which App Control policies produce each value.
+
+.DESCRIPTION
+    Step 8.1 of the single-device App Control for Business (WDAC) flow, run after 6_enforce_policy.ps1. It can be run at
+    any stage to record the current values.
+
+    Microsoft Windows PAW STIG - App Control for Business (WDAC):
+      V-243450 (STIG ID WPAW-00-001050, CAT II)  Win32_DeviceGuard CodeIntegrityPolicyEnforcementStatus         = 2
+      V-243451 (STIG ID WPAW-00-001060, CAT II)  Win32_DeviceGuard UsermodeCodeIntegrityPolicyEnforcementStatus = 2
+    Values: 0 = OFF, 1 = AUDIT, 2 = ENFORCING (DISA: Not Configured / Audit / Enforced); only 2 passes.
+
+    The console report has six sections:
+    - SYSTEM: computer and domain, Windows release and build, time checked (UTC offset), uptime and last boot, logged-on
+      users (quser.exe), who ran the check, PowerShell version and path.
+    - STIG RESULTS: one row per finding (Vulnerability ID, STIG ID, CAT, property, value, PASS / OPEN FINDING).
+    - FINDINGS: per finding what it checks, when it passes, which policies produce the value, the effect now, and the next
+      step for an open finding.
+    - ORGANIZATION POLICIES: non-system policies from CiTool.exe --list-policies (type, name, version, mode, scope, status,
+      policy ID), and per base policy its .cip file in CiPolicies\Active and its numbered rule options.
+    - WINDOWS BUILT-IN POLICIES: Microsoft system policies with mode and scope, including the Smart App Control state.
+    - RESULT: one line with both values and verdicts, plus the organization policies in effect.
+
+    Read-only: it changes nothing. It stops with an error when the session is not elevated or Win32_DeviceGuard returns
+    no data. Without CiTool.exe the policy sections show "Not available". An open finding is shown in red; the script does
+    not set an exit code for it.
+
+.EXAMPLE
+    .\7_DISA_STIG_CHECK.ps1
+    Prints the report; after enforcement the RESULT line reads "2 / 2 = ENFORCING / ENFORCING" with both findings PASS.
+
+.NOTES
+    File:      7_DISA_STIG_CHECK.ps1
+    Step:      8.1 - verify the STIG values (after 6_enforce_policy.ps1); next: 8_validate_multipolicy_layout.ps1
+    Authors:   dcodev1702
+    Created:   2026-10-22
+    Updated:   2026-12-01
+    Requires:  Windows PowerShell 5.1 edition (same code as the PowerShell 7 copy); elevated session (checked). No modules.
+               CiTool.exe (Windows 11 22H2 or later) for the policy sections; quser.exe for the logged-on users.
+    Repo:      https://github.com/dcodev1702/STIG-WDAC-WIN11-25H2 (OCT_2026/scripts/pwsh_5.1)
+
+.LINK
+    https://github.com/dcodev1702/STIG-WDAC-WIN11-25H2/blob/main/OCT_2026/README.md
+#>
+
+# The check must run elevated; stop otherwise
 $IsAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
     [Security.Principal.WindowsBuiltInRole]::Administrator
 )
@@ -15,6 +57,7 @@ $Kmci = [int]$DG.CodeIntegrityPolicyEnforcementStatus
 $Umci = [int]$DG.UsermodeCodeIntegrityPolicyEnforcementStatus
 
 # ---------------------------------------------------------------- output helpers
+# Layout width: the console width when it is at least 100 columns (capped at 160), otherwise 120
 $Width = 120
 try { $Cols = $Host.UI.RawUI.WindowSize.Width; if ($Cols -ge 100) { $Width = [math]::Min($Cols, 160) } } catch { }
 function Get-CiModeText([int]$Value) { switch ($Value) { 0 { 'OFF' } 1 { 'AUDIT' } 2 { 'ENFORCING' } default { 'UNKNOWN' } } }
@@ -48,6 +91,7 @@ function Write-KV([string]$Label, [string]$Value, [string]$Color = 'Gray') { Wri
 # otherwise -ColorColumn / -ColorKey colour one cell per row.
 function Write-Table($Data, [string[]]$Header, [string[]]$Keys, [string]$RowColorKey = '', [int]$ColorColumn = -1, [string]$ColorKey = '') {
     $Rows = @($Data | ForEach-Object { $_ })
+    # $W = width of each column; $Cells pads every column but the last to that width
     $W = @(); for ($c = 0; $c -lt $Keys.Count; $c++) { $Max = $Header[$c].Length; foreach ($R in $Rows) { $L = "$($R.($Keys[$c]))".Length; if ($L -gt $Max) { $Max = $L } }; $W += $Max }
     $Cells = { param($Values) $Out = ''; for ($c = 0; $c -lt $Values.Count; $c++) { $Out += $(if ($c -lt $Values.Count - 1) { "$($Values[$c])".PadRight($W[$c]) + '  ' } else { "$($Values[$c])" }) }; $Out }
     Write-Host ('   ' + (& $Cells $Header)) -ForegroundColor White
@@ -67,6 +111,7 @@ function Write-Table($Data, [string[]]$Header, [string[]]$Keys, [string]$RowColo
 # ---------------------------------------------------------------- system facts
 $OS = Get-CimInstance -ClassName Win32_OperatingSystem
 $CS = Get-CimInstance -ClassName Win32_ComputerSystem
+# DisplayVersion is the release name (for example 25H2); Win32_OperatingSystem does not report it
 $Release = (Get-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' -ErrorAction SilentlyContinue).DisplayVersion
 $Now = Get-Date
 $Up = $Now - $OS.LastBootUpTime
@@ -79,6 +124,7 @@ foreach ($Pr in @(Get-CimInstance -ClassName Win32_Process -Filter "Name='explor
 }
 try { $Quser = @(& "$env:SystemRoot\System32\quser.exe" 2>$null) } catch { $Quser = @() }
 foreach ($L in @($Quser | Select-Object -Skip 1)) {
+    # quser columns: USERNAME SESSIONNAME ID STATE IDLE-TIME LOGON-TIME ('>' marks the current session)
     if ($L -match '^\s*>?(?<user>\S+)\s+(?:(?<session>\S+)\s+)?(?<id>\d+)\s+(?<state>\S+)\s+(?<idle>\S+)\s+(?<logon>.+?)\s*$') {
         $Who = if ($Owners.ContainsKey($Matches.id)) { $Owners[$Matches.id] } else { $Matches.user }
         $Sessions += "$Who ($($Matches.state), since $($Matches.logon))"
@@ -87,6 +133,7 @@ foreach ($L in @($Quser | Select-Object -Skip 1)) {
 if (-not $Sessions -and $CS.UserName) { $Sessions = @("$($CS.UserName) (console)") }
 if (-not $Sessions) { $Sessions = @('nobody (no interactive session)') }
 $PsExe = try { (Get-Process -Id $PID).Path } catch { '' }
+# SYSTEM rows: each row is a pair of (label, value) items, shown side by side on a wide console
 $System = @(
     @(@('Computer', "$env:COMPUTERNAME$(if ($CS.PartOfDomain) { " ($($CS.Domain))" })"), @('Checked', ('{0} (UTC{1})' -f $Now.ToString('yyyy-MM-dd HH:mm:ss'), $Now.ToString('zzz')))),
     @(@('Windows', "$($OS.Caption -replace '^Microsoft ', '') $Release ($($OS.BuildNumber))"), @('Uptime', ('{0} d {1} h {2} min (boot {3})' -f $Up.Days, $Up.Hours, $Up.Minutes, $OS.LastBootUpTime.ToString('yyyy-MM-dd HH:mm')))),
@@ -103,6 +150,8 @@ if (Test-Path -LiteralPath $CiTool) {
     catch { $CiError = "CiTool --list-policies failed: $($_.Exception.Message)" }
 }
 else { $CiError = 'CiTool.exe was not found (Windows 11 22H2 or later) - policy details are not available.' }
+# One normalized row per policy: braced upper-case IDs, base (PolicyID = BasePolicyID) or supplemental, UMCI and audit flags;
+# Mode is 1 (AUDIT) when Enabled:Audit Mode is present, otherwise 2 (ENFORCING)
 $Rows = @(foreach ($P in $All) {
     $Opts = @($P.PolicyOptions | Where-Object { $_ })
     $Audit = $Opts -contains 'Enabled:Audit Mode'
@@ -123,10 +172,12 @@ $OrgUmEnf = @($OrgBases | Where-Object { $_.Umci -and -not $_.Audit })
 $OrgUmAud = @($OrgBases | Where-Object { $_.Umci -and $_.Audit })
 $OrgKmEnf = @($OrgBases | Where-Object { -not $_.Audit })
 $SysKmEnf = @($SysBases | Where-Object { -not $_.Audit })
+# Smart App Control state (VerifiedAndReputablePolicyState): 0 = Off, 1 = On, 2 = Evaluation
 $Sac = (Get-ItemProperty -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\CI\Policy' -ErrorAction SilentlyContinue).VerifiedAndReputablePolicyState
 $SacText = switch ($Sac) { 0 { 'Off' } 1 { 'On' } 2 { 'Evaluation' } default { '' } }
 function Get-Scope($Row) { if ($Row.Umci) { 'kernel + user' } else { 'kernel only' } }
 function Get-Label($Row) { "$($Row.Name) v$($Row.Version)" }
+# Rule option name -> option number (as used by Set-RuleOption), for the numbered rule-option grid
 $OptionNumber = @{
     'Enabled:UMCI' = 0; 'Enabled:Boot Menu Protection' = 1; 'Required:WHQL' = 2; 'Enabled:Audit Mode' = 3; 'Disabled:Flight Signing' = 4
     'Enabled:Inherit Default Policy' = 5; 'Enabled:Unsigned System Integrity Policy' = 6; 'Allowed:Debug Policy Augmented' = 7; 'Required:EV Signers' = 8
@@ -143,6 +194,7 @@ Write-Host ' DISA STIG CHECK - App Control for Business (WDAC)' -ForegroundColor
 Write-Host '   Microsoft Windows PAW STIG  V-243450 / V-243451' -ForegroundColor DarkGray
 Write-Line '='
 Write-Section 'SYSTEM'
+# Two items per line when the console is at least 120 wide and the left value fits; otherwise one wrapped line per item
 $LeftW = [math]::Min(58, [int](@($System | ForEach-Object { $_[0][1].Length }) | Measure-Object -Maximum).Maximum)
 foreach ($Pair in $System) {
     $Left = '   ' + $Pair[0][0].PadRight(12) + $Pair[0][1]
@@ -165,6 +217,7 @@ $Results = @(
 Write-Table $Results @('Vuln ID', 'STIG ID', 'CAT', 'Checks', 'Win32_DeviceGuard property', 'Value', 'Result') @('Vuln', 'Stig', 'Cat', 'Scope', 'Property', 'Value', 'Result') -RowColorKey 'Color'
 
 # ================================================================ findings, grouped by STIG ID
+# Finding title on the left; value and verdict aligned to the right edge
 function Write-FindingHeader([string]$Head, [int]$Value) {
     $Tail = '{0,-14} {1,-12}' -f "$Value ($(Get-CiModeText $Value))", $(if ($Value -eq 2) { 'PASS' } else { 'OPEN FINDING' })
     Write-Host ''
@@ -172,6 +225,7 @@ function Write-FindingHeader([string]$Head, [int]$Value) {
     Write-Line
 }
 Write-Section 'FINDINGS' 'which policies produce each value, and what to do next'
+# V-243450: every active base policy with Audit Mode OFF enforces kernel mode, Windows built-in ones included
 Write-FindingHeader 'V-243450 | WPAW-00-001050 | CAT II | Kernel-mode code integrity' $Kmci
 Write-KV 'Checks' 'CodeIntegrityPolicyEnforcementStatus - which drivers and other kernel-mode code may load'
 Write-KV 'Passes when' 'an active base policy enforces kernel mode (option 3, Enabled:Audit Mode, OFF). Every App Control policy covers kernel mode.'
@@ -179,12 +233,14 @@ if ($Rows) {
     $KmList = @($OrgKmEnf | ForEach-Object { "$(Get-Label $_) (organization)" }) + @($SysKmEnf | ForEach-Object { "$($_.Name) (Windows built-in)" })
     if (-not $KmList) { $KmList = @('none') }
     $First = $true; foreach ($K in $KmList) { Write-KV $(if ($First) { 'Enforced by' } else { '' }) $K 'White'; $First = $false }
+    # Explain a value that the policy list does not account for (built-in policies, or an activation not complete yet)
     if ($Kmci -eq 2 -and -not $OrgKmEnf) { Write-KV 'Note' "Windows' built-in policies enforce kernel mode, so this value often reads 2 before an organization policy exists." }
     if ($Kmci -ne 2 -and $OrgKmEnf) { Write-KV 'WARNING' "an organization policy enforces kernel mode but Win32_DeviceGuard reports $Kmci ($(Get-CiModeText $Kmci)). Restart the device to complete activation, then run this check again." 'Yellow' }
 }
 if ($Kmci -eq 1) { Write-KV 'Next step' 'kernel mode is only audited. Deploy the organization base policy with option 3 (Enabled:Audit Mode) OFF.' 'Yellow' }
 if ($Kmci -eq 0) { Write-KV 'Next step' 'no App Control policy is in effect. Deploy the organization base policy with option 3 (Enabled:Audit Mode) OFF.' 'Yellow' }
 
+# V-243451: only a base policy with UMCI ON and Audit Mode OFF enforces user mode
 Write-FindingHeader 'V-243451 | WPAW-00-001060 | CAT II | User-mode code integrity (UMCI)' $Umci
 Write-KV 'Checks' 'UsermodeCodeIntegrityPolicyEnforcementStatus - which applications, DLLs and installers may run'
 Write-KV 'Passes when' 'a base policy with option 0 (Enabled:UMCI) ON and option 3 (Enabled:Audit Mode) OFF is active'
@@ -204,6 +260,8 @@ if ($Umci -ne 2 -and -not $OrgUmEnf) {
 Write-Section 'ORGANIZATION POLICIES' 'deployed by your organization (CiTool --list-policies)'
 if ($CiError) { Write-KV 'Not available' $CiError 'Yellow' }
 else {
+    # Each active base policy followed by its supplementals, then orphaned supplementals (base not active) and policies
+    # that CiTool lists but that are not in effect
     $OrgTable = New-Object System.Collections.Generic.List[object]
     foreach ($B in $OrgBases) {
         $OrgTable.Add([pscustomobject]@{ Type = 'Base'; Name = $B.Name; Version = $B.Version; Mode = (Get-CiModeText $B.Mode); Scope = (Get-Scope $B); Status = $(if ($B.Authorized) { 'active' } else { 'NOT AUTHORIZED' }); Id = $B.Id; Color = (Get-CiModeColor $B.Mode) })
@@ -215,7 +273,7 @@ else {
     if ($OrgTable.Count) { Write-Table $OrgTable @('Type', 'Name', 'Version', 'Mode', 'Scope', 'Status', 'Policy ID') @('Type', 'Name', 'Version', 'Mode', 'Scope', 'Status', 'Id') -ColorColumn 3 -ColorKey 'Color' }
     else { Write-Host '   none - only the Windows built-in policies below are in effect' -ForegroundColor Yellow }
     foreach ($B in $OrgBases) {
-        # Rule options as a numbered grid, two columns, sorted by option number
+        # Rule options as a numbered grid, two columns, sorted by option number (an unknown option sorts last, shown as '-')
         $Opt = @($B.Options | ForEach-Object { [pscustomobject]@{ N = $(if ($OptionNumber.ContainsKey($_)) { $OptionNumber[$_] } else { 99 }); Text = $_ } } | Sort-Object N, Text)
         Write-Host ''
         Write-Host "   $(Get-Label $B)  -  $($Opt.Count) rule options" -ForegroundColor White
@@ -234,12 +292,14 @@ else {
 Write-Section 'WINDOWS BUILT-IN POLICIES' 'Microsoft-signed system policies (IsSystemPolicy)'
 if ($CiError) { Write-KV 'Not available' $CiError 'Yellow' }
 else {
+    # Enforcing policies first; the Smart App Control policy (VerifiedAndReputableDesktop*) is labeled with its state
     $SysTable = @($SysBases | ForEach-Object { [pscustomobject]@{ Mode = (Get-CiModeText $_.Mode); Scope = (Get-Scope $_); Version = $_.Version; Name = "$($_.Name)$(if ($_.Name -like 'VerifiedAndReputableDesktop*') { " (Smart App Control$(if ($SacText) { ": $SacText" }))" })"; Color = (Get-CiModeColor $_.Mode) } })
     if ($SysTable) { Write-Table $SysTable @('Mode', 'Scope', 'Version', 'Name') @('Mode', 'Scope', 'Version', 'Name') -ColorColumn 0 -ColorKey 'Color' } else { Write-Host '   none' }
     if ($SysSupps) { Write-KV 'Supplementals' "$((@($SysSupps | ForEach-Object { $_.Name })) -join ', ') ($($SysSupps.Count))" 'DarkGray' }
 }
 
 # ================================================================ result
+# PASS only when both values are 2; then list the organization policies that produce the result
 $Pass = ($Kmci -eq 2 -and $Umci -eq 2)
 $Open = @(@($Kmci, $Umci) | Where-Object { $_ -ne 2 }).Count
 Write-Host ''

@@ -1,8 +1,96 @@
+<#
+.SYNOPSIS
+    Merges the base policy and the sanitized event rules (Events-Allow.xml) into Base-Audit-Merged.xml, keeps Audit Mode,
+    deploys it live with CiTool.exe and starts the screening window.
+
+.DESCRIPTION
+    Step 5 (merge) of the single-device flow: run after 3_1_validate_winevent_rules.ps1 passed. Afterwards reboot, run
+    every application again and screen with 5_audit_merged_events.ps1.
+
+    Windows PowerShell 5.1 edition: run it in an elevated "Windows PowerShell" console or ISE, NOT in pwsh 7
+    (#Requires -PSEdition Desktop). ConfigCI is a native Windows PowerShell 5.1 module, so no compatibility session or
+    nested powershell.exe is needed, and the merged XML is read with XmlDocument.Load so BOM-less UTF-8 is decoded
+    correctly.
+
+    In order, it:
+      1. Checks the inputs: -BaseXml, C:\WDAC\Source\Events-Allow.xml and C:\WDAC\Source\PolicyGuid.txt must exist;
+         -BaseXml must be base policy <GUID from PolicyGuid.txt> (PolicyID and BasePolicyID) and must not be
+         Base-Audit-Merged.xml itself.
+      2. Merges -BaseXml (FIRST) and Events-Allow.xml (SECOND) with Merge-CIPolicy into
+         C:\WDAC\Source\Base-Audit-Merged.xml. The first file's policy ID and name are kept; the rule options of both
+         files are unioned, which step 4 cleans up.
+      3. Adds a FilePath allow rule for each -AdditionalFolderRules entry, skipping (with a warning) a folder that does
+         not exist or that an identity other than SYSTEM, Administrators, TrustedInstaller or CREATOR OWNER can write to.
+      4. Turns options 0, 2, 3 (Audit Mode), 6, 9, 10, 11, 13, 16 and 17 ON and deletes options 14, 15, 18, 19 and 20.
+         Audit Mode is switched back ON when the base was the enforced Base-Enforce.xml.
+      5. Stamps the name PAW-WDAC-Audit-Merged, the ID label PAW-AUDIT-MERGED-v2 and the next YYYY.MM.DD.N version
+         (WDAC-Version.ps1): above the base XML's version, the version CiTool.exe reports, the archived
+         PAW-WDAC-*_v<version>.cip files and this device's GPO packages. The PolicyID GUID is kept.
+      6. Gate before compiling: no FileAttrib rule without an identifying attribute; the GUID is unchanged; Audit Mode,
+         Allow Supplemental Policies and Boot Audit On Failure are ON; -ExcludedAppPattern does not match the XML.
+      7. Asks 'Continue? [Y/N]' (WDAC-Confirm.ps1). N stops before anything is compiled or deployed
+         (Base-Audit-Merged.xml is already written at that point).
+      8. Compiles C:\WDAC\Compiled\{PolicyID}.cip, archives it with its exact XML as PAW-WDAC-Audit-Merged_v<version>.cip
+         / .xml, deploys it with CiTool.exe --update-policy (no reboot) and stops if the exit code or OperationResult is
+         not 0.
+      9. Writes the screening window start to C:\WDAC\Events\ScreenStart.txt (read by 5_audit_merged_events.ps1), then
+         shows the STIG values and the non-system policies CiTool.exe reports.
+
+    -NoConfirm skips the prompt (the summary is still printed). In a non-interactive session without -NoConfirm the
+    script stops before compiling. A failed check stops the script with a terminating 'STOP:' error.
+
+.PARAMETER BaseXml
+    The base policy the event rules are merged INTO (first in the merge). Default: C:\WDAC\Source\Base-Audit.xml (the
+    first round). In a later round, when the policy is already enforced or deployed by GPO, pass the current reference
+    policy C:\WDAC\Source\Base-Enforce.xml: it holds every rule added since the baseline. It must carry the GUID in
+    PolicyGuid.txt and cannot be Base-Audit-Merged.xml or empty.
+
+.PARAMETER AdditionalFolderRules
+    Optional admin-writable-only folders to allow with a FilePath rule, each written with a trailing '\*', e.g.
+    'C:\Program Files\MyApp\*' (the ACL check reads the parent of the value, i.e. the folder itself). A folder that does
+    not exist, or that standard users can write to, is skipped with a warning, because runtime FilePath rule protection
+    would ignore the rule. Default: @() (none).
+
+.PARAMETER ExcludedAppPattern
+    Optional regular expression for an application that must NOT be allowed by this policy, such as the block-test
+    application (e.g. 'Mozilla|Firefox'). The script stops before compiling if it matches the merged policy XML text.
+    Default: '' (the check is skipped).
+
+.PARAMETER NoConfirm
+    Deploys without the 'Continue? [Y/N]' prompt, for automation such as MECM or a scheduled task. Default: off (ask).
+
+.EXAMPLE
+    .\4_merge_audit_base_and_events_policies.ps1 -ExcludedAppPattern 'Mozilla|Firefox'
+    First round: merges Base-Audit.xml + Events-Allow.xml, checks that Firefox is not allowed, asks Y/N and deploys.
+
+.EXAMPLE
+    .\4_merge_audit_base_and_events_policies.ps1 -ExcludedAppPattern 'Mozilla|Firefox' -AdditionalFolderRules 'C:\Program Files\MyApp\*'
+    Same, plus a FilePath allow rule for an admin-only application folder.
+
+.EXAMPLE
+    .\4_merge_audit_base_and_events_policies.ps1 -BaseXml C:\WDAC\Source\Base-Enforce.xml -NoConfirm
+    A later round (README section 11, Option D): merges into the current reference policy and deploys without a prompt.
+
+.OUTPUTS
+    Console verification list, CiTool.exe JSON output, STIG values and the CiTool policy inventory.
+
+.NOTES
+    File:      4_merge_audit_base_and_events_policies.ps1
+    Step:      5 (Phase 4 - Merge and Screen), after 3_1_validate_winevent_rules.ps1, before 5_audit_merged_events.ps1
+    Authors:   dcodev1702
+    Created:   2026-10-22
+    Updated:   2026-12-01
+    Requires:  Windows PowerShell 5.1 (Desktop edition), elevated session (CiTool.exe --update-policy; the script does
+               not check elevation), ConfigCI module, CiTool.exe, WDAC-Version.ps1 and WDAC-Confirm.ps1 in the same
+               folder
+    Repo:      https://github.com/dcodev1702/STIG-WDAC-WIN11-25H2 (OCT_2026/scripts/pwsh_5.1)
+
+.LINK
+    https://github.com/dcodev1702/STIG-WDAC-WIN11-25H2/blob/main/OCT_2026/README.md
+#>
+
 #Requires -PSEdition Desktop
-# Windows PowerShell 5.1 edition - run in an elevated "Windows PowerShell" console or ISE (NOT pwsh 7).
-# ConfigCI is a native Windows PowerShell 5.1 module, so no compatibility session or nested powershell.exe is needed.
-# Step 5: merge the base policy (-BaseXml, default Base-Audit.xml) + Events-Allow.xml, keep Audit Mode, deploy, and start the
-# screening window.
+
 param(
     # Base policy the event rules are merged INTO. Round 1 (default): the Wizard baseline Base-Audit.xml. A later round (adding
     # applications to a policy that is already enforced or deployed by GPO): the current reference policy,
@@ -22,14 +110,17 @@ $EventsXml      = 'C:\WDAC\Source\Events-Allow.xml'
 $MergedXml      = 'C:\WDAC\Source\Base-Audit-Merged.xml'
 $PolicyGuidFile = 'C:\WDAC\Source\PolicyGuid.txt'
 
+# ConfigCI is native in Windows PowerShell 5.1
 Import-Module ConfigCI -ErrorAction Stop
 
 foreach ($RequiredFile in $BaseXml, $EventsXml, $PolicyGuidFile) {
     if (-not (Test-Path -LiteralPath $RequiredFile)) { throw "STOP: Required file not found: $RequiredFile" }
 }
+# The one GUID every revision keeps (written by 1_compile_and_deploy.ps1)
 $PolicyGuid = (Get-Content -LiteralPath $PolicyGuidFile -Raw).Trim()
 
 # The base must be THIS policy (same GUID as PolicyGuid.txt, a base policy) and must not be this script's own output
+#    (a full path, so a relative -BaseXml is compared with $MergedXml correctly)
 $BaseXml = (Resolve-Path -LiteralPath $BaseXml).Path
 if ($BaseXml -ieq $MergedXml) { throw "STOP: -BaseXml cannot be $MergedXml (this script overwrites it). Pass C:\WDAC\Source\Base-Enforce.xml, or a copy of the file." }
 $BaseDoc = New-Object System.Xml.XmlDocument
@@ -43,11 +134,14 @@ catch { throw "STOP: Merge-CIPolicy failed: $($_.Exception.Message) Run 3_1_vali
 
 # 2. Optional: add FilePath allow rules for the admin-protected folders listed in $AdditionalFolderRules
 foreach ($Folder in $AdditionalFolderRules) {
+    # 'C:\Program Files\MyApp\*' -> 'C:\Program Files\MyApp': the folder whose existence and ACL are checked
     $FolderPath = Split-Path $Folder -Parent
     if (-not (Test-Path -LiteralPath $FolderPath)) {
         Write-Warning "Skipping FilePath rule - folder not found: $Folder"
         continue
     }
+    # User-writable = an Allow ACE with write rights for anyone but SYSTEM, Administrators, TrustedInstaller or CREATOR
+    # OWNER. Generic rights can appear as raw numbers: 268435456 = GENERIC_ALL, 1073741824 = GENERIC_WRITE.
     $UserWrite = @((Get-Acl -LiteralPath $FolderPath).Access | Where-Object {
         $_.AccessControlType -eq 'Allow' -and "$($_.FileSystemRights)" -match 'Write|Modify|FullControl|CreateFiles|AppendData|268435456|1073741824' -and
         "$($_.IdentityReference)" -notmatch 'SYSTEM|Administrators|TrustedInstaller|CREATOR OWNER'
@@ -57,6 +151,7 @@ foreach ($Folder in $AdditionalFolderRules) {
         continue
     }
     Write-Host "Adding admin-protected FilePath rule: $Folder" -ForegroundColor Cyan
+    # Merge the new rule into a .tmp copy, then move it over Base-Audit-Merged.xml
     $Rule = New-CIPolicyRule -FilePathRule $Folder -ErrorAction Stop
     Merge-CIPolicy -PolicyPaths $MergedXml -Rules $Rule -OutputFilePath "$MergedXml.tmp" -ErrorAction Stop | Out-Null
     Move-Item -LiteralPath "$MergedXml.tmp" -Destination $MergedXml -Force -ErrorAction Stop
@@ -90,6 +185,7 @@ foreach ($OptOff in @(14, 15, 18, 19, 20)) {
 # 4. Stamp helpful PolicyName, PolicyId, and the next version - YYYY.MM.DD.N, higher than the base, anything active, earlier
 #    archives and this device's GPO packages (WDAC-Version.ps1) - DO NOT use -ResetPolicyID!
 . "$PSScriptRoot\WDAC-Version.ps1"
+#    The base XML's own version is included, so the merged policy is always newer than the base it came from
 $Known = @(Get-WdacActivePolicyVersion $PolicyGuid) + @(Get-WdacVersionsFromXml $BaseXml) + @(Get-WdacVersionsFromArchive -Name 'PAW-WDAC-Audit-Baseline', 'PAW-WDAC-Audit-Merged', 'PAW-WDAC-Enforced') + @(Get-WdacVersionsFromGpoPackages $PolicyGuid)
 $Next = Get-WdacNextVersion -Known $Known
 $Version = $Next.Versions[0]
@@ -118,7 +214,9 @@ if ($BadAttribs.Count -gt 0) {
 }
 
 #    5b. PolicyID GUID is unchanged, Audit Mode is still ON, and the optional excluded application is not present
+#        (the checks below also require Allow Supplemental Policies and Boot Audit On Failure ON)
 $HasExcludedApp = $false
+#        The pattern is matched against the whole XML text (names, paths, publishers, friendly names)
 if ($ExcludedAppPattern) { $HasExcludedApp = [IO.File]::ReadAllText($MergedXml) -match $ExcludedAppPattern }
 $Opts = $MergedDoc.SiPolicy.Rules.Rule.Option
 
@@ -142,6 +240,7 @@ if (-not ($Check.MatchesBaseline -and $Check.AuditModeOn -and $Check.Supplementa
 
 # 6. Confirm, then compile Base-Audit-Merged.xml to C:\WDAC\Compiled\{PolicyID}.cip and archive a copy
 . "$PSScriptRoot\WDAC-Confirm.ps1"
+# Prints the change in yellow and waits for Y/N; stops the script (nothing compiled or deployed) unless confirmed
 Confirm-WdacChange -NoConfirm:$NoConfirm -Action "deploy $($Check.PolicyName) v$Version in AUDIT mode on $($env:COMPUTERNAME)" -Detail @(
     "Policy $PolicyGuid replaces the active audit policy now (CiTool --update-policy, no reboot).",
     'AUDIT mode blocks nothing: Event 3076 records each file the merged rules still miss.'
@@ -156,6 +255,7 @@ Copy-Item -LiteralPath $MergedXml -Destination "C:\WDAC\Compiled\PAW-WDAC-Audit-
 # 7. Apply the updated Merged Audit Policy live with CiTool.exe
 $CiOut = & "$env:SystemRoot\System32\CiTool.exe" --update-policy $CipFile -json
 $CiOut
+# Success needs exit code 0 and, when the JSON can be parsed, OperationResult 0
 $CiOp = try { ($CiOut -join "`n" | ConvertFrom-Json).OperationResult } catch { $null }
 if ($LASTEXITCODE -ne 0 -or ($null -ne $CiOp -and $CiOp -ne 0)) { throw "STOP: CiTool.exe --update-policy failed (exit code $LASTEXITCODE, OperationResult $CiOp). The policy was NOT applied." }
 
@@ -165,7 +265,8 @@ New-Item -Path (Split-Path -Parent $ScreenStartFile) -ItemType Directory -Force 
 $ScreenStart = Get-Date
 $ScreenStart.ToString('o') | Set-Content -LiteralPath $ScreenStartFile -ErrorAction Stop
 
-# 9. Confirm STIG status is still 1 / 1 (Audit Mode) and FriendlyName updated to PAW-WDAC-Audit-Merged
+# 9. Confirm STIG status is still Audit Mode (UMCI 1; KMCI 1, or 2 if platform policies enforce kernel mode) and
+#    FriendlyName updated to PAW-WDAC-Audit-Merged
 #    0 = OFF, 1 = AUDIT, 2 = ENFORCING (only 2 passes); 7_DISA_STIG_CHECK.ps1 shows which policies produce the values.
 $CiMode = @{ 0 = 'OFF'; 1 = 'AUDIT'; 2 = 'ENFORCING' }
 Get-CimInstance -ClassName Win32_DeviceGuard -Namespace root\Microsoft\Windows\DeviceGuard |
