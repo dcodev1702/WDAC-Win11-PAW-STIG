@@ -1,2 +1,5 @@
 # Working copies of policy XML kept on the reference device (not the portable kit, which is OCT_2026/GPO/policy)
 OCT_2026/source/
+
+# Run logs (transcripts, PASS/WARN/FAIL CSVs, walkthrough notes) name lab users, hosts and domains; keep them on the device only
+OCT_2026/GPO/Logs/
