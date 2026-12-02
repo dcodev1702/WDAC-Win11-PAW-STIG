@@ -1,0 +1,80 @@
+{
+  "width": 1600,
+  "title": "WDAC MULTI-POLICY GPO DEPLOYMENT",
+  "subtitle": ["APP CONTROL FOR BUSINESS", "AUDIT → SCREEN → ENFORCE", "ONE ENABLED LINK", "{GUID}.cip VIA CiTool", "NEVER DOWNGRADE"],
+  "description": "A reference PAW builds one package at a time from the shared policy kit and publishes it to the Audit or the Enforce GPO in SYSVOL. Both GPOs are linked to the target OU with exactly one link enabled. Windows 11 endpoints in the OU run Deploy-WDACPolicy.ps1 as SYSTEM from the startup script and a recurring scheduled task, verify the SHA-256 hash, raise the CodeIntegrity log, and deploy the multiple-policy {GUID}.cip with CiTool only when the version is higher. In Audit, the reference PAW reads the 3076 events since its last boot with 5_1 and turns them into rules (a new Audit round) until the screening is clean; only then is the Enforce package built from the same rules. Win32_DeviceGuard reports the two DISA STIG values, where 0 is OFF, 1 is AUDIT and 2 is ENFORCING.",
+  "badge": { "text": "Windows 11 Enterprise 22H2+ · domain joined", "color": "green" },
+  "container": { "label": "Active Directory domain (one enclave)", "color": "green", "note": "the reference PAW builds and screens · SYSVOL carries · endpoints deploy themselves as SYSTEM" },
+  "cards": [
+    {
+      "accent": "orange", "icon": "package", "title": "REFERENCE PAW", "subtitle": "build · screen · publish",
+      "sections": [
+        { "label": "Role", "text": "Builds one package per run, publishes it, and screens the Audit events before anything is enforced" },
+        { "label": "C:\\WDAC\\Source", "bullets": ["Base-Audit.xml + PolicyGuid.txt · the kit, same in all 4 enclaves", { "text": "Base-Audit-Merged.xml · Base-Enforce.xml · written by 5_1 per enclave", "dot": "violet" }] },
+        { "label": "Scripts · run order", "dot": "cyan", "bullets": ["0 pre-flight · kit, rights, log size, next version", "1 -Mode Audit | Enforce · one package per run", "2 -Mode · publish that one GPO (SYSVOL + AD)", "4 validate · 3 set mode · 5 validate endpoint", { "text": "5_1 harvest · 3076 since the last boot → rules", "dot": "violet" }, { "text": "1 Enforce asks Y/N without a CLEAN screening", "dot": "amber" }, { "text": "7 DISA STIG check · on each PAW · 2 / 2 = PASS", "dot": "green" }] },
+        { "label": "Output", "lines": ["`Packages\\<stamp>\\<Mode>\\{GUID}.cip`", "manifest.json · options · FilePath rules · SHA-256"] }
+      ],
+      "callout": { "kind": "Important", "title": "audit before enforce", "text": "The Enforce rules are exactly the screened Audit rules; only option 3 differs. Every other option, option 18 included, is kept as the kit has it." },
+      "footer": "RSAT GROUP POLICY + AD · GPO CREATE + LINK RIGHTS"
+    },
+    {
+      "accent": "violet", "tint": true, "icon": "server", "title": "DOMAIN · SYSVOL", "subtitle": "two GPOs · one enabled link",
+      "sections": [
+        { "label": "Role", "text": "Carries the published packages and decides which mode the OU receives" },
+        { "label": "Audit GPO", "dot": "amber", "bullets": ["<OU name> - AppControl Audit", "{GUID}.cip · Enabled:Audit Mode ON", "GPP task WDAC-GPO-Deploy-Audit"] },
+        { "label": "Enforce GPO", "dot": "green", "bullets": ["<OU name> - AppControl Enforce", "{GUID}.cip · above the Audit version", "GPP task WDAC-GPO-Deploy-Enforce"] },
+        { "label": "GPO settings", "dot": "violet", "bullets": ["Computer configuration only (user settings disabled)", "Waits for the network at startup (SyncForegroundPolicy = 1)"] },
+        { "label": "Inside each GPO", "lines": ["`Machine\\Scripts\\Startup\\WDAC\\`", "scripts.ini + task run Deploy-WDACPolicy.ps1 -Mode <Mode> -NoConfirm"] }
+      ],
+      "callout": { "kind": "Critical", "title": "not the built-in GP setting", "text": "'Deploy App Control for Business' only writes a single-policy SiPolicy.p7b. A multiple-policy {GUID}.cip needs CiTool, so each GPO runs a script." },
+      "footer": "BOTH LINKED TO THE TARGET OU · DISABLE BEFORE ENABLE"
+    },
+    {
+      "accent": "cyan", "icon": "windows", "title": "WINDOWS 11 ENDPOINTS", "subtitle": "in the target OU · run as SYSTEM",
+      "sections": [
+        { "label": "Role", "text": "Deploy the policy themselves, at every boot and on a schedule" },
+        { "label": "Triggers", "bullets": ["GPO startup script · every boot, before logon", "GPP task · at creation (+1 min), then every 4 h", "gpupdate /target:computer /force · run now"] },
+        { "label": "Deploy-WDACPolicy.ps1", "dot": "green", "bullets": ["Checks the SHA-256 in manifest.json first", "Raises the CodeIntegrity log to 500 MB · never lowers", "Deploys only a HIGHER version · CiTool --update-policy", "Never downgrades · never removes · no reboot", { "text": "Manual run asks Y/N; no console + no -NoConfirm = 3006", "dot": "amber" }] },
+        { "label": "Evidence", "lines": ["`C:\\Windows\\Logs\\WDAC-GPO\\Deploy-WDACPolicy.log`", "Application log WDAC-GPO 1000-3006 · state.json"] }
+      ],
+      "callout": { "kind": "Tip", "title": "the reference PAW is an endpoint too", "text": "It sits in the target OU, runs the published Audit package, and its 3076 events since the last boot are what 5_1 screens." },
+      "footer": "WIN 11 ENTERPRISE 22H2+ · SERVERS AND DCs SKIPPED"
+    }
+  ],
+  "connectors": ["1 build · 2 publish", "3 set mode", "refresh · boot · task"],
+  "bar": {
+    "label": "Target OU", "color": "cyan",
+    "title": "TargetOU in GPO-Settings.psd1 · empty: the reference PAW's own OU",
+    "note": "Both GPOs linked · exactly one link enabled · computer policy refresh every 90-120 min, at boot, or gpupdate /force · security filtering: Authenticated Users",
+    "right": "3_GPO_set_mode.ps1 -Mode Audit | Enforce | None"
+  },
+  "corridor": {
+    "down": { "title": "Policy delivery", "sub": "SYSVOL → endpoint · verified before use", "color": "cyan", "chips": ["{GUID}.cip", "manifest.json", "SHA-256 match"] },
+    "center": { "title": "CiTool.exe", "sub": "--update-policy · in place" },
+    "up": { "title": "Audit events + proof", "sub": "what 5_1 and step 5 read back", "color": "violet", "chips": ["Event 3076", "Event 3099", "Win32_DeviceGuard"] }
+  },
+  "panel": {
+    "label": "Lifecycle + operations", "color": "blue", "note": "audit, screen until clean, then enforce · how to change it safely",
+    "banner": { "icon": "shield", "color": "violet", "title": "Microsoft Windows PAW STIG · App Control", "sub": "Win32_DeviceGuard  0 = OFF · 1 = AUDIT · 2 = ENFORCING · only 2 passes · V-243450 kernel · V-243451 user", "chips": ["Audit: 2 / 1", "Enforce: 2 / 2"] },
+    "columns": 3,
+    "cards": [
+      { "accent": "amber", "icon": "log", "title": "1 · Audit round", "subtitle": "1, 2 and 4 -Mode Audit · 3 -Mode Audit", "lines": ["Endpoints log what WOULD be blocked (3076)", "Nothing is blocked · user mode reads 1 (AUDIT)", "Reboot the reference PAW, then use every app"], "chips": ["UMCI 1", "no reboot to switch"] },
+      { "accent": "violet", "icon": "flow", "title": "2 · Screen with 5_1", "subtitle": "events since the last boot · de-conflicted", "lines": ["Files left to allow → Base-Audit-Merged.xml", "Publish it as the next Audit round, screen again", "Nothing left → CLEAN → Base-Enforce.xml"], "chips": ["asks Y/N", "-ReportOnly"] },
+      { "accent": "green", "icon": "shield", "title": "3 · Enforce", "subtitle": "1, 2 -Mode Enforce · 4 · 3 -Mode Enforce", "lines": ["Same rules as the screened Audit package", "Version above the published Audit · in place", "Every file the policy does not allow is BLOCKED"], "chips": ["STIG 2 / 2", "no reboot"] },
+      { "accent": "orange", "icon": "version", "title": "Versions", "subtitle": "YYYY.MM.DD.N · local build date", "lines": ["One version per build, above everything known", "Known = source XML · active policy · packages · GPOs", "Enforce must be above the published Audit"], "chips": ["e.g. 2026.12.1.2"] },
+      { "accent": "teal", "icon": "check", "title": "Validate", "subtitle": "0 · 4 · 5 · 7 · tests", "lines": ["4: versions, hashes, CSEs, links, active mode", "5: applied GPO, task, active version, 3099, STIG, log", "7: STIG report V-243450 / V-243451 + policies", "PASS / WARN / FAIL to CSV + transcript"], "chips": ["read-only", "exit 1 on FAIL"] },
+      { "accent": "rose", "icon": "undo", "title": "Roll back", "subtitle": "6_GPO_rollback.ps1", "lines": ["DisableLinks: OU → mode None; devices KEEP their policy", "RemovePolicy: CiTool --remove-policy (refused while a link is on)", "RemoveGpos: unlink and delete both GPOs"], "chips": ["asks Y/N", "-WhatIf"] }
+    ]
+  },
+  "legend": [
+    { "label": "Reference PAW", "color": "orange" },
+    { "label": "Domain · SYSVOL · GPOs", "color": "violet" },
+    { "label": "Windows 11 endpoints", "color": "cyan" },
+    { "label": "Audit mode · warnings", "color": "amber", "shape": "dot" },
+    { "label": "Enforce mode · PASS", "color": "green", "shape": "dot" },
+    { "label": "Policy delivery (down)", "color": "cyan", "shape": "dot" },
+    { "label": "Events + proof (up)", "color": "violet", "shape": "dot" },
+    { "label": "Rollback", "color": "rose", "shape": "dot" }
+  ],
+  "footer": "gpo · app control for business · multiple-policy GPO deployment · 2026-12"
+}

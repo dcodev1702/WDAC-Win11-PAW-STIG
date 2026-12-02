@@ -1,9 +1,9 @@
 # WDAC/GPO Node.js Install Runbook
 
 > 📅 **Date:** May 22, 2026  
-> 💻 **Client:** `WIN11-ENT-2`  
-> 🏢 **Domain:** `skynet-home.local`  
-> 🗄️ **GPO/Share Host:** `DC25-1`, Windows Server 2025  
+> 💻 **Client:** `PAW02`  
+> 🏢 **Domain:** `example.local`  
+> 🗄️ **GPO/Share Host:** `DC01`, Windows Server 2025  
 > 🎯 **Goal:** Allow Node.js installs/upgrades while keeping WDAC UMCI enforcement enabled.
 
 ## Executive Summary
@@ -22,7 +22,7 @@ The final fix keeps UMCI enabled and adds a targeted supplemental WDAC policy fo
 > We did **not** leave DLL/user-mode enforcement disabled. UMCI was restored in a forward base policy revision, `10.0.5.9`.
 
 > [!NOTE]
-> This is a historical lab record, not evidence of the current endpoint state. Microsoft's built-in **Deploy App Control for Business** GPO setting supports single-policy format only; it does not deploy a base-plus-supplemental policy set. The `.cip` registration below was a separate local CiTool action. For a reproducible supported design, choose either the [single merged-policy GPO workflow](../README.md#choose-the-policy-management-model-first) or a deliberately planned [multiple-policy deployment](../README.md#alternative-base-plus-supplemental-policies). Verify actual identities, format, signing, and activation rather than inferring them from extensions or this reserved legacy GUID. See [current diagnostic procedures](../DIAGNOSTICS-README.md).
+> This is a historical lab record, not evidence of the current endpoint state. Microsoft's built-in **Deploy App Control for Business** GPO setting supports single-policy format only; it does not deploy a base-plus-supplemental policy set. The `.cip` registration below was a separate local CiTool action. For a reproducible supported design, choose either the [single merged-policy GPO workflow](../archive/wizard-walkthrough/README.md#choose-the-policy-management-model-first) or a deliberately planned [multiple-policy deployment](../archive/wizard-walkthrough/README.md#alternative-base-plus-supplemental-policies). Verify actual identities, format, signing, and activation rather than inferring them from extensions or this reserved legacy GUID. See [current diagnostic procedures](DIAGNOSTICS.md).
 
 ## Active WDAC State
 
@@ -36,7 +36,7 @@ The final fix keeps UMCI enabled and adds a targeted supplemental WDAC policy fo
 | Enforcement | Enabled |
 | UMCI | Enabled |
 | Supplemental policies | Enabled |
-| GPO policy path | `\\DC25-1\Temp\GPO_WDAC_ISG_WSL_DKR_Enforce_SiPolicy.p7b` |
+| GPO policy path | `\\DC01\Temp\GPO_WDAC_ISG_WSL_DKR_Enforce_SiPolicy.p7b` |
 
 ### Supplemental Policies
 
@@ -73,7 +73,7 @@ Expected values:
 
 ```text
 DeployConfigCIPolicy = 1
-ConfigCIPolicyFilePath = \\DC25-1\Temp\GPO_WDAC_ISG_WSL_DKR_Enforce_SiPolicy.p7b
+ConfigCIPolicyFilePath = \\DC01\Temp\GPO_WDAC_ISG_WSL_DKR_Enforce_SiPolicy.p7b
 ```
 
 ### Why the First Supplemental Policy Was Not Enough
@@ -110,7 +110,7 @@ Policy ID: {a244370e-44c9-4c06-b551-f6016e563076}
 The editable base XML was found under:
 
 ```text
-C:\Users\Lorenzo.SKYNET\Documents\STIG - WPAW
+C:\Users\admin\Documents\STIG - WPAW
 ```
 
 The base policy was revised to include:
@@ -131,8 +131,8 @@ The OpenJS supplemental policy allows Node MSI installers signed by OpenJS Found
 Key files:
 
 ```text
-C:\Users\Lorenzo.SKYNET\Documents\WDAC\Allow-OpenJS-NodeJS\Allow-OpenJS-NodeJS.xml
-C:\Users\Lorenzo.SKYNET\Documents\WDAC\Allow-OpenJS-NodeJS\{AFD20339-E36B-4A56-82A2-46702A81DFAB}.cip
+C:\Users\admin\Documents\WDAC\Allow-OpenJS-NodeJS\Allow-OpenJS-NodeJS.xml
+C:\Users\admin\Documents\WDAC\Allow-OpenJS-NodeJS\{AFD20339-E36B-4A56-82A2-46702A81DFAB}.cip
 ```
 
 The policy contains a publisher rule for:
@@ -186,15 +186,15 @@ The extracted PE files showed:
 New helper scripts were created:
 
 ```text
-C:\Users\Lorenzo.SKYNET\Documents\WDAC\Allow-OpenJS-NodeJS\Build-Node-MSI-CustomActions-WDAC.ps1
-C:\Users\Lorenzo.SKYNET\Documents\WDAC\Allow-OpenJS-NodeJS\Register-Node-MSI-CustomActions-WDAC-With-CiTool.ps1
+C:\Users\admin\Documents\WDAC\Allow-OpenJS-NodeJS\Build-Node-MSI-CustomActions-WDAC.ps1
+C:\Users\admin\Documents\WDAC\Allow-OpenJS-NodeJS\Register-Node-MSI-CustomActions-WDAC-With-CiTool.ps1
 ```
 
 Generated policy files:
 
 ```text
-C:\Users\Lorenzo.SKYNET\Documents\WDAC\Allow-OpenJS-NodeJS\Allow-Node-MSI-CustomActions.xml
-C:\Users\Lorenzo.SKYNET\Documents\WDAC\Allow-OpenJS-NodeJS\{1718C157-3476-4749-A294-5DD64991A55E}.cip
+C:\Users\admin\Documents\WDAC\Allow-OpenJS-NodeJS\Allow-Node-MSI-CustomActions.xml
+C:\Users\admin\Documents\WDAC\Allow-OpenJS-NodeJS\{1718C157-3476-4749-A294-5DD64991A55E}.cip
 ```
 
 The custom-action supplemental policy:
@@ -210,7 +210,7 @@ The custom-action supplemental policy:
 The base WDAC policy is distributed through GPO using this network share path:
 
 ```text
-\\DC25-1\Temp\GPO_WDAC_ISG_WSL_DKR_Enforce_SiPolicy.p7b
+\\DC01\Temp\GPO_WDAC_ISG_WSL_DKR_Enforce_SiPolicy.p7b
 ```
 
 The client receives that path through:
@@ -288,19 +288,19 @@ VirtualizationBasedSecurityStatus = 2
 For the GPO base `.p7b`:
 
 ```powershell
-& "$env:WINDIR\System32\CiTool.exe" --update-policy "\\DC25-1\Temp\GPO_WDAC_ISG_WSL_DKR_Enforce_SiPolicy.p7b" --verbose
+& "$env:WINDIR\System32\CiTool.exe" --update-policy "\\DC01\Temp\GPO_WDAC_ISG_WSL_DKR_Enforce_SiPolicy.p7b" --verbose
 ```
 
 ### Build the OpenJS Publisher Supplemental Policy
 
 ```powershell
-& 'C:\Users\Lorenzo.SKYNET\Documents\WDAC\Allow-OpenJS-NodeJS\Build-And-Stage-OpenJS-Node-WDAC.ps1'
+& 'C:\Users\admin\Documents\WDAC\Allow-OpenJS-NodeJS\Build-And-Stage-OpenJS-Node-WDAC.ps1'
 ```
 
 ### Register the OpenJS Publisher Supplemental Policy
 
 ```powershell
-$script = 'C:\Users\Lorenzo.SKYNET\Documents\WDAC\Allow-OpenJS-NodeJS\Register-OpenJS-Node-WDAC-With-CiTool.ps1'
+$script = 'C:\Users\admin\Documents\WDAC\Allow-OpenJS-NodeJS\Register-OpenJS-Node-WDAC-With-CiTool.ps1'
 $ps = "$env:WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe"
 $args = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$script`"")
 Start-Process -FilePath $ps -Verb RunAs -ArgumentList $args -Wait
@@ -309,23 +309,23 @@ Start-Process -FilePath $ps -Verb RunAs -ArgumentList $args -Wait
 ### Build the Node MSI Custom-Action Supplemental Policy
 
 ```powershell
-& 'C:\Users\Lorenzo.SKYNET\Documents\WDAC\Allow-OpenJS-NodeJS\Build-Node-MSI-CustomActions-WDAC.ps1'
+& 'C:\Users\admin\Documents\WDAC\Allow-OpenJS-NodeJS\Build-Node-MSI-CustomActions-WDAC.ps1'
 ```
 
 To build for explicit MSI files:
 
 ```powershell
-& 'C:\Users\Lorenzo.SKYNET\Documents\WDAC\Allow-OpenJS-NodeJS\Build-Node-MSI-CustomActions-WDAC.ps1' `
+& 'C:\Users\admin\Documents\WDAC\Allow-OpenJS-NodeJS\Build-Node-MSI-CustomActions-WDAC.ps1' `
     -MsiPath @(
-        'C:\Users\Lorenzo.SKYNET\Documents\WDAC\Allow-OpenJS-NodeJS\node-v26.2.0-x64.msi',
-        'C:\Users\Lorenzo.SKYNET\Documents\WDAC\Allow-OpenJS-NodeJS\node-v24.16.0-x64.msi'
+        'C:\Users\admin\Documents\WDAC\Allow-OpenJS-NodeJS\node-v26.2.0-x64.msi',
+        'C:\Users\admin\Documents\WDAC\Allow-OpenJS-NodeJS\node-v24.16.0-x64.msi'
     )
 ```
 
 ### Register the Node MSI Custom-Action Supplemental Policy
 
 ```powershell
-$script = 'C:\Users\Lorenzo.SKYNET\Documents\WDAC\Allow-OpenJS-NodeJS\Register-Node-MSI-CustomActions-WDAC-With-CiTool.ps1'
+$script = 'C:\Users\admin\Documents\WDAC\Allow-OpenJS-NodeJS\Register-Node-MSI-CustomActions-WDAC-With-CiTool.ps1'
 $ps = "$env:WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe"
 $args = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$script`"")
 Start-Process -FilePath $ps -Verb RunAs -ArgumentList $args -Wait
@@ -387,13 +387,13 @@ Use this process before installing a future Node MSI version.
 2. Copy the MSI into:
 
    ```text
-   C:\Users\Lorenzo.SKYNET\Documents\WDAC\Allow-OpenJS-NodeJS
+   C:\Users\admin\Documents\WDAC\Allow-OpenJS-NodeJS
    ```
 
 3. Verify the MSI is signed by OpenJS Foundation:
 
    ```powershell
-   Get-AuthenticodeSignature 'C:\Users\Lorenzo.SKYNET\Documents\WDAC\Allow-OpenJS-NodeJS\node-vNEW-x64.msi' |
+   Get-AuthenticodeSignature 'C:\Users\admin\Documents\WDAC\Allow-OpenJS-NodeJS\node-vNEW-x64.msi' |
        Select-Object Status, @{Name='Signer'; Expression = { $_.SignerCertificate.Subject }},
                      @{Name='Issuer'; Expression = { $_.SignerCertificate.Issuer }}
    ```
@@ -401,13 +401,13 @@ Use this process before installing a future Node MSI version.
 4. Rebuild the custom-action supplemental policy:
 
    ```powershell
-   & 'C:\Users\Lorenzo.SKYNET\Documents\WDAC\Allow-OpenJS-NodeJS\Build-Node-MSI-CustomActions-WDAC.ps1'
+   & 'C:\Users\admin\Documents\WDAC\Allow-OpenJS-NodeJS\Build-Node-MSI-CustomActions-WDAC.ps1'
    ```
 
 5. Register the updated `.cip` with CiTool:
 
    ```powershell
-   $script = 'C:\Users\Lorenzo.SKYNET\Documents\WDAC\Allow-OpenJS-NodeJS\Register-Node-MSI-CustomActions-WDAC-With-CiTool.ps1'
+   $script = 'C:\Users\admin\Documents\WDAC\Allow-OpenJS-NodeJS\Register-Node-MSI-CustomActions-WDAC-With-CiTool.ps1'
    $ps = "$env:WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe"
    $args = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$script`"")
    Start-Process -FilePath $ps -Verb RunAs -ArgumentList $args -Wait
@@ -431,7 +431,7 @@ Use this process before installing a future Node MSI version.
 Example:
 
 ```powershell
-& 'C:\Users\Lorenzo.SKYNET\Documents\WDAC\Allow-OpenJS-NodeJS\Build-Node-MSI-CustomActions-WDAC.ps1' -PolicyVersion '1.26.142.800'
+& 'C:\Users\admin\Documents\WDAC\Allow-OpenJS-NodeJS\Build-Node-MSI-CustomActions-WDAC.ps1' -PolicyVersion '1.26.142.800'
 ```
 
 ## Troubleshooting Notes
