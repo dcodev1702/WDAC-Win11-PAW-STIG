@@ -4,8 +4,13 @@
     V-243451 (user-mode code integrity) and explains which App Control policies produce each value.
 
 .DESCRIPTION
-    Step 8.1 of the single-device App Control for Business (WDAC) flow, run after 6_enforce_policy.ps1. It can be run at
-    any stage to record the current values.
+    The proof of the whole effort: run it on a PAW to see, and record, whether App Control satisfies the two PAW STIG
+    checks. It is the final verification of both flows and can be run at any stage to record the current values:
+      - GPO flow (OCT_2026/GPO/scripts): step 7, after 3_GPO_set_mode.ps1 -Mode Enforce and 5_GPO_validate_endpoint.ps1,
+        and again after a reboot. During the Audit rounds it shows the expected 1 (AUDIT) for user mode.
+      - Single-device flow (OCT_2026/scripts): step 8.1, after 6_enforce_policy.ps1.
+    It reads the device itself, so run it ON each PAW you want to prove (elevated). It is one self-contained file with no
+    modules or helpers, so it can be copied to any PAW and run there.
 
     Microsoft Windows PAW STIG - App Control for Business (WDAC):
       V-243450 (STIG ID WPAW-00-001050, CAT II)  Win32_DeviceGuard CodeIntegrityPolicyEnforcementStatus         = 2
@@ -31,15 +36,24 @@
     .\7_DISA_STIG_CHECK.ps1
     Prints the report; after enforcement the RESULT line reads "2 / 2 = ENFORCING / ENFORCING" with both findings PASS.
 
+.EXAMPLE
+    Start-Transcript ".\STIG-$env:COMPUTERNAME-$(Get-Date -Format yyyyMMdd-HHmmss).log"; .\7_DISA_STIG_CHECK.ps1; Stop-Transcript
+    Prints the report and keeps it as evidence in the current folder (the script itself writes no file).
+
 .NOTES
     File:      7_DISA_STIG_CHECK.ps1
-    Step:      8.1 - verify the STIG values (after 6_enforce_policy.ps1); next: 8_validate_multipolicy_layout.ps1
+    Step:      GPO flow step 7 (after 3 -Mode Enforce and 5); single-device flow step 8.1 (after 6_enforce_policy.ps1,
+               next 8_validate_multipolicy_layout.ps1). Any time: records the current values.
     Authors:   dcodev1702
     Created:   2026-10-22
-    Updated:   2026-12-01
-    Requires:  Windows PowerShell 5.1 edition (same code as the PowerShell 7 copy); elevated session (checked). No modules.
+    Updated:   2026-12-02
+    Requires:  Windows PowerShell 5.1 or PowerShell 7; elevated session (checked). No modules.
                CiTool.exe (Windows 11 22H2 or later) for the policy sections; quser.exe for the logged-on users.
-    Repo:      https://github.com/dcodev1702/STIG-WDAC-WIN11-25H2 (OCT_2026/scripts/pwsh_5.1)
+    Repo:      https://github.com/dcodev1702/STIG-WDAC-WIN11-25H2 (byte-identical copies in OCT_2026/GPO/scripts,
+               OCT_2026/scripts and OCT_2026/scripts/pwsh_5.1)
+
+.LINK
+    https://github.com/dcodev1702/STIG-WDAC-WIN11-25H2/blob/main/OCT_2026/GPO/README.md
 
 .LINK
     https://github.com/dcodev1702/STIG-WDAC-WIN11-25H2/blob/main/OCT_2026/README.md

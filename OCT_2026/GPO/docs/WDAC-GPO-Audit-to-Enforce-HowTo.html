@@ -176,12 +176,12 @@ footer{color:var(--muted);font-size:12.5px;text-align:center;margin-top:8px}
 <tr><td>During the Audit rounds and the screening (steps 3&ndash;5_1, Audit)</td><td>1 or 2</td><td>1 = Audit: <span class="badge warn">finding, expected while you screen</span></td></tr>
 <tr><td><b>After the Enforce GPO (end state)</b></td><td><b>2</b> <span class="badge ok">Not a Finding</span></td><td><b>2</b> <span class="badge ok">Not a Finding</span></td></tr>
 </tbody></table></div>
-<p class="sub">Step 5 prints this STIG check for every endpoint it validates. The value is only meaningful from an <b>elevated</b> session.</p>
+<p class="sub">Step 5 prints this STIG check for every endpoint it validates. For the full report of a PAW, including which App Control policies produce each value, run <code>.\7_DISA_STIG_CHECK.ps1</code> on it (<a href="#reboot">section 7</a>). The value is only meaningful from an <b>elevated</b> session.</p>
 </section>
 
 <!-- ============================================================ HOW -->
 <section id="how" class="p-prep"><h2><span class="chip">2</span>How the solution works (read this once)</h2>
-<figure class="dia"><a class="img" href="../images/WDAC-GPO-Architecture.svg"><img src="../images/WDAC-GPO-Architecture.png" loading="lazy" width="1600" height="1826" onerror="this.parentNode.parentNode.classList.add('missing')" alt="WDAC multi-policy GPO deployment: the reference PAW builds one package at a time from the shared policy kit and publishes it to the Audit or the Enforce GPO in SYSVOL; both GPOs are linked to the target OU with exactly one link enabled; Windows 11 endpoints run Deploy-WDACPolicy.ps1 as SYSTEM from the startup script and a scheduled task, verify the SHA-256 hash, raise the CodeIntegrity log and deploy the {GUID}.cip with CiTool only when the version is higher; in Audit the reference PAW screens its 3076 events with 5_1 until clean, and only then is the Enforce package built from the same rules"></a>
+<figure class="dia"><a class="img" href="../images/WDAC-GPO-Architecture.svg"><img src="../images/WDAC-GPO-Architecture.png" loading="lazy" width="1600" height="1844" onerror="this.parentNode.parentNode.classList.add('missing')" alt="WDAC multi-policy GPO deployment: the reference PAW builds one package at a time from the shared policy kit and publishes it to the Audit or the Enforce GPO in SYSVOL; both GPOs are linked to the target OU with exactly one link enabled; Windows 11 endpoints run Deploy-WDACPolicy.ps1 as SYSTEM from the startup script and a scheduled task, verify the SHA-256 hash, raise the CodeIntegrity log and deploy the {GUID}.cip with CiTool only when the version is higher; in Audit the reference PAW screens its 3076 events with 5_1 until clean, and only then is the Enforce package built from the same rules"></a>
 <div class="miss">The architecture diagram is <code>OCT_2026/GPO/images/WDAC-GPO-Architecture.png</code> in the repository. Open this page from a clone of the repository to see it here.</div>
 <figcaption>Architecture. Click the picture for the SVG. Source: <code>images/WDAC-GPO-Architecture.svg</code>.</figcaption></figure>
 <p class="flowlbl p-audit">Audit, then screen (repeat until CLEAN)</p>
@@ -218,7 +218,8 @@ Audit round   1 -Mode Audit -&gt; 2 -Mode Audit -&gt; 4 -Mode Audit -&gt; 3 -Mod
 Screen        reboot the reference PAW, use every application -&gt; 5_1
                 RULES BUILT -&gt; next Audit round (1, 2, 4 -Mode Audit) -&gt; reboot, use every app -&gt; 5_1 again
                 CLEAN       -&gt; Base-Enforce.xml is written
-Enforce       1 -Mode Enforce -&gt; 2 -Mode Enforce -&gt; 4 -&gt; 3 -Mode Enforce -&gt; 5 -&gt; reboot -&gt; 5 again</code></pre>
+Enforce       1 -Mode Enforce -&gt; 2 -Mode Enforce -&gt; 4 -&gt; 3 -Mode Enforce -&gt; 5
+Prove         7 (STIG check) on each PAW -&gt; reboot -&gt; 5 and 7 again: 2 / 2, V-243450 and V-243451 PASS</code></pre>
 </section>
 
 <!-- ============================================================ PREREQ -->
@@ -516,11 +517,11 @@ STIG check on PAW01 (Win32_DeviceGuard):
 <span class="lbl">Before you run it</span>
 <ol><li>The reference PAW runs the <b>published Audit version</b> (step 5 is PASSED on it).</li>
 <li><b>Reboot it</b>, so drivers, services and startup items load under that Audit version.</li>
-<li>Log on and <b>use every application and workflow</b> for a full work cycle: CAC / smart card logon, browsers, admin tools, agents (EDR, SIEM, scanners), printing, VPN, and every app an admin runs on a PAW.</li></ol>
+<li>Log on and <b>use every application and workflow</b> for a full work cycle: CAC / smart card logon, browsers, admin tools, agents (EDR, SIEM, scanners), printing, VPN, and every app an admin runs on a PAW. <b>Start each app the way users start it</b> (Desktop, Start menu, taskbar): only files that ran get a rule, and a shortcut can start a different program. Firefox's Desktop icon, for example, is Mozilla's <code>desktop-launcher.exe</code>, which a <code>firefox.exe</code> rule doesn't cover.</li></ol>
 <span class="lbl">Run</span>
 <pre><code>.\5_1_GPO_harvest_audit_events.ps1 -ReportOnly                       # first look: what would it do? (writes no policy)
 .\5_1_GPO_harvest_audit_events.ps1                                   # events since the last boot (default -Since LastBoot)
-.\5_1_GPO_harvest_audit_events.ps1 -ExcludedAppPattern 'Mozilla|Firefox'   # apps that must stay BLOCKED get no rule</code></pre>
+.\5_1_GPO_harvest_audit_events.ps1 -ExcludedAppPattern '(?i)(^|\\)wsl\.exe$'   # apps that must stay BLOCKED get no rule (WSL: denied by the kit)</code></pre>
 <figure class="dia"><a class="img" href="../images/WDAC-GPO-Harvest.svg"><img src="../images/WDAC-GPO-Harvest.png" loading="lazy" width="1600" height="1487" onerror="this.parentNode.parentNode.classList.add('missing')" alt="What 5_1 does on the reference PAW: it reads the CodeIntegrity 3076 audit events and their 3089 signature records since the last boot, keeps only those of the published Audit package, de-conflicts them into one item per file with kernel and user scenarios apart and the deny rules of the base found first, builds allow rules from the file on disk or hash rules from the event, merges them into the Audit package's own policy with its options kept, proves the result, and reports RULES BUILT, CLEAN or GAPS"></a>
 <div class="miss">The screening diagram is <code>OCT_2026/GPO/images/WDAC-GPO-Harvest.png</code> in the repository. Open this page from a clone of the repository to see it here.</div>
 <figcaption>What <code>5_1</code> does. Click the picture for the SVG. Source: <code>images/WDAC-GPO-Harvest.svg</code>.</figcaption></figure>
@@ -533,12 +534,12 @@ STIG check on PAW01 (Win32_DeviceGuard):
 <tr><td><b>One item per file</b>, across all its events and hashes</td><td>The same file loads many times; it needs one decision</td></tr>
 <tr><td><b>Kernel (131) and user (12) scenarios kept apart</b></td><td>A driver and a user-mode file need rules in different signing scenarios</td></tr>
 <tr><td><b>Deny rules of the base first</b> (file hash, file name + version range, denied signer)</td><td>An allow rule never beats a deny rule. A hit is reported as <i>Blocked by a deny rule</i> and <b>stays blocked</b> under Enforce.</td></tr>
-<tr><td><b><code>-ExcludedAppPattern</code></b> (path, original file name, product, publisher or process)</td><td>Applications that must stay blocked get no rule. Use it for your <b>known-block test app</b>.</td></tr>
+<tr><td><b><code>-ExcludedAppPattern</code></b> (path, original file name, product, publisher or process)</td><td>Applications that must stay blocked get no rule. Use it for your <b>known-block test app</b>. An exclusion wins over a deny match, so excluding <code>wsl.exe</code> (denied by the kit) lets the screening report CLEAN instead of GAPS.</td></tr>
 <tr><td><b>Flags</b>: kernel &middot; unsigned &middot; user-writable &middot; user profile &middot; temp or download folder &middot; wildcard &middot; not on disk &middot; changed since the event</td><td>Shown in the proposed list and the evidence, so you can judge each file before you answer Y</td></tr>
 </tbody></table></div>
 <span class="lbl">How it builds and proves</span>
 <ol><li>It prints the <b>proposed rules</b> and writes them to <code>C:\WDAC\GPO\Harvest\&lt;stamp&gt;\harvest-evidence.md</code> and <code>.csv</code> (user names replaced with <code>%USERPROFILE%</code>). Then the <b>yellow Y/N prompt</b>.</li>
-<li>Files on disk: rules at <code>-Level FilePublisher</code> with <code>-Fallback Hash</code>, built by a ConfigCI worker in Windows PowerShell 5.1. Files no longer on disk: SHA1 + SHA256 hash rules from the event, in the scenario they were audited in.</li>
+<li>Files on disk: rules at <code>-Level FilePublisher</code> with <code>-Fallback Hash</code>, built by a ConfigCI worker in Windows PowerShell 5.1 with one catalog scan for all files (about a minute, not about 30 seconds per file). Files no longer on disk: SHA1 + SHA256 hash rules from the event, in the scenario they were audited in.</li>
 <li>The new rules are merged <b>into the published Audit package's own XML, base first</b>, and the merged policy gets the base's <b>options back exactly</b> (option 18 stays).</li>
 <li><b>Gate</b> before anything is written: identity, options = the base's, <b>every base rule kept</b>, unique rule IDs, schema, portability and a compile test. Any FAIL stops with <code>C:\WDAC\Source</code> untouched.</li></ol>
 <span class="lbl">You should see (a round with files left to allow)</span>
@@ -590,7 +591,7 @@ Continue? [Y/N]: Y
 OK     Written                    C:\WDAC\Source\Base-Enforce.xml (SHA-256 ...) - the Audit v2026.12.3.1 rules, Audit Mode OFF
 OK     Result                     CLEAN: Audit v2026.12.3.1 logged nothing left to allow. Record: C:\WDAC\GPO\Harvest\...\harvest.json
 Harvest: PASSED.</code></pre>
-<div class="note ok"><b class="t">Ready to enforce when&hellip;</b><code>5_1</code> reports <b>CLEAN</b> for the <b>published</b> Audit version after a reboot and a full work cycle. Pick an app you deliberately don't allow as your <b>known-block test</b> for step 5 (and keep it out of the rules with <code>-ExcludedAppPattern</code>), for example a browser that isn't on the approved list.</div>
+<div class="note ok"><b class="t">Ready to enforce when&hellip;</b><code>5_1</code> reports <b>CLEAN</b> for the <b>published</b> Audit version after a reboot and a full work cycle. Pick an app you deliberately don't allow as your <b>known-block test</b> for step 5 (and keep it out of the rules with <code>-ExcludedAppPattern</code>). The kit makes <code>wsl.exe</code> a ready-made one: its WSL deny rule blocks it in every enclave.</div>
 </section>
 
 <!-- ============================================================ ENFORCE -->
@@ -684,10 +685,10 @@ Set mode Enforce: PASSED.</code></pre>
 <!-- ============================================================ STEP 5 ENFORCE -->
 <div class="step p-enforce" id="s5e"><div class="sh"><div class="num">5</div><div><span class="ph">Enforce &middot; step 5</span><h2>Validate the endpoints (Enforce) with a known block</h2></div><div class="where">reference PAW &rarr; PAWs &middot; read-only</div></div><div class="sb">
 <span class="lbl">Run</span>
-<pre><code># 1) on a PAW, launch your known-block app once, e.g.:
-Start-Process 'C:\Program Files\Mozilla Firefox\firefox.exe'      # expect: "An Application Control policy has blocked this file"
+<pre><code># 1) on a PAW, launch your known-block app once, e.g. WSL (the kit denies it):
+Start-Process wsl.exe                                              # expect: "An Application Control policy has blocked this file"
 # 2) validate, telling step 5 which block is expected (regex)
-.\5_GPO_validate_endpoint.ps1 -ComputerName PAW01, PAW02 -BlockTestPattern 'Mozilla|Firefox'</code></pre>
+.\5_GPO_validate_endpoint.ps1 -ComputerName PAW01, PAW02 -BlockTestPattern 'wsl\.exe'</code></pre>
 <span class="lbl">You should see</span>
 <pre class="out"><code>OK     PAW01 applied GPOs           ...; PAW Workstations - AppControl Enforce; Default Domain Policy
 OK     PAW01 scheduled task         WDAC-GPO-Deploy-Enforce Ready, last run ... result 0
@@ -695,8 +696,8 @@ OK     PAW01 last deployment run    ... mode Enforce: Deployed; PAW-WDAC-GPO-Enf
 OK     PAW01 active policy          PAW-WDAC-GPO-Enforce {352cc1a2-...} v2026.12.3.2 active=True authorized=True (GPO package v2026.12.3.2)
 OK     PAW01 Event 3099             Refreshed and activated Code Integrity policy {352cc1a2-...} PAW-WDAC-GPO-Enforce. id GPO-ENFORCE-2026.12.3.2. Status 0x0
 OK     PAW01 Win32_DeviceGuard      V-243450 kernel 2 (ENFORCING) / V-243451 user 2 (ENFORCING) - both PASS
-OK     PAW01 events since ...       3076 (would block) = 0, 3077 (blocked) = 2
-OK     PAW01 expected blocks        matching 'Mozilla|Firefox': C:\Program Files\Mozilla Firefox\firefox.exe &lt;- powershell.exe
+OK     PAW01 events since ...       3076 (would block) = 0, 3077 (blocked) = 1
+OK     PAW01 expected blocks        matching 'wsl\.exe': C:\Windows\System32\wsl.exe &lt;- pwsh.exe
 Endpoint validation (Enforce): PASSED with N warning(s).
 STIG check on PAW01 (Win32_DeviceGuard):
   V-243450 kernel-mode code integrity  2 (ENFORCING)  COMPLIANT
@@ -715,13 +716,27 @@ STIG check on PAW01 (Win32_DeviceGuard):
 <ol><li>Reboot one PAW, log on, and use your critical apps (for example the smart card / CAC sign-in).</li>
 <li>On the PAW, check that the startup script saw the policy:
 <pre><code>Get-Content C:\Windows\Logs\WDAC-GPO\Deploy-WDACPolicy.log -Tail 2      # "... (Enforce) is already active. run as NT AUTHORITY\SYSTEM ..."</code></pre></li>
-<li>Run the official STIG check <b>elevated</b> and save the output with your evidence:
+<li><b>Run the STIG check on the PAW, elevated, and keep the output.</b> <code>7_DISA_STIG_CHECK.ps1</code> is in <code>C:\WDAC\GPO\scripts</code>; it is one self-contained, read-only file, so copy it to any PAW you want to prove and run it there. It reads <code>Win32_DeviceGuard</code> for both STIG checks and shows the App Control policies that produce each value:
+<pre><code>Start-Transcript ".\STIG-$env:COMPUTERNAME-$(Get-Date -Format yyyyMMdd-HHmmss).log"
+.\7_DISA_STIG_CHECK.ps1
+Stop-Transcript</code></pre>
+<pre class="out"><code> STIG RESULTS   Win32_DeviceGuard: 0 = OFF, 1 = AUDIT, 2 = ENFORCING - only 2 passes
+   Vuln ID   STIG ID         CAT  Checks       Win32_DeviceGuard property                    Value          Result
+   --------  --------------  ---  -----------  --------------------------------------------  -------------  --------------------
+   V-243450  WPAW-00-001050  II   Kernel mode  CodeIntegrityPolicyEnforcementStatus          2 (ENFORCING)  PASS (Not a Finding)
+   V-243451  WPAW-00-001060  II   User mode    UsermodeCodeIntegrityPolicyEnforcementStatus  2 (ENFORCING)  PASS (Not a Finding)
+ ...
+ ORGANIZATION POLICIES   deployed by your organization (CiTool --list-policies)
+   Type  Name                  Version      Mode       Scope          Status  Policy ID
+   Base  PAW-WDAC-GPO-Enforce  2026.12.3.2  ENFORCING  kernel + user  active  {352CC1A2-5D94-4B47-890E-122AB8C73BAF}
+ ...
+ RESULT   2 / 2 = ENFORCING / ENFORCING   V-243450 PASS   V-243451 PASS   (no open findings)
+ Policy   PAW-WDAC-GPO-Enforce v2026.12.3.2 (ENFORCING) {352CC1A2-5D94-4B47-890E-122AB8C73BAF}</code></pre>
+The report also has SYSTEM (computer, Windows build, uptime, who ran it), FINDINGS (per check: what passes it and the next step for an open finding), the policy's numbered rule options and the Windows built-in policies. During the Audit rounds the same script shows the expected <code>2 / 1</code> (or <code>1 / 1</code>) with V-243451 as an OPEN FINDING. The bare values DISA's check text reads:
 <pre><code>Get-CimInstance -ClassName Win32_DeviceGuard -Namespace root\Microsoft\Windows\DeviceGuard |
-    Format-List CodeIntegrityPolicyEnforcementStatus, UsermodeCodeIntegrityPolicyEnforcementStatus</code></pre>
-<pre class="out"><code>CodeIntegrityPolicyEnforcementStatus         : 2
-UsermodeCodeIntegrityPolicyEnforcementStatus : 2</code></pre></li>
+    Format-List CodeIntegrityPolicyEnforcementStatus, UsermodeCodeIntegrityPolicyEnforcementStatus</code></pre></li>
 <li>Re-run <code>.\5_GPO_validate_endpoint.ps1 -ComputerName &lt;PAW&gt; -BlockTestPattern '&lt;regex&gt;'</code>: still <b>PASSED</b> and <b>2 / 2</b>. The GroupPolicy/Operational log shows events <b>4018 / 5018</b> for the startup script.</li></ol>
-<div class="note"><b class="t">Evidence to keep</b><code>C:\WDAC\GPO\Logs\*.csv</code> + <code>*.log</code> (every step), <code>C:\WDAC\GPO\Packages\&lt;stamp&gt;\</code> (the exact policy published), <code>C:\WDAC\GPO\Harvest\&lt;stamp&gt;\</code> (every screening: <code>harvest.json</code> and the evidence of what was allowed), and the STIG check output. Also keep the endpoint deploy log <code>C:\Windows\Logs\WDAC-GPO\Deploy-WDACPolicy.log</code>. The repo's <code>OCT_2026\scripts\7_DISA_STIG_CHECK.ps1</code> prints a formatted STIG report.</div>
+<div class="note"><b class="t">Evidence to keep</b><code>C:\WDAC\GPO\Logs\*.csv</code> + <code>*.log</code> (every step), <code>C:\WDAC\GPO\Packages\&lt;stamp&gt;\</code> (the exact policy published), <code>C:\WDAC\GPO\Harvest\&lt;stamp&gt;\</code> (every screening: <code>harvest.json</code> and the evidence of what was allowed), and the <code>7_DISA_STIG_CHECK.ps1</code> transcript of every PAW you proved (before and after the reboot). Also keep the endpoint deploy log <code>C:\Windows\Logs\WDAC-GPO\Deploy-WDACPolicy.log</code>.</div>
 </section>
 
 <!-- ============================================================ SIGN-OFF -->
@@ -734,12 +749,12 @@ UsermodeCodeIntegrityPolicyEnforcementStatus : 2</code></pre></li>
 <li><label><input type="checkbox" data-k="c4"><span>GPMC: <b>Enforce GPO linked + link enabled</b> on the PAW OU; <b>Audit GPO linked, link disabled</b>. The link's separate "Enforced" (No Override) flag isn't needed.</span></label></li>
 <li><label><input type="checkbox" data-k="c5"><span>Each PAW: <code>gpresult /scope computer /r</code> shows the <b>Enforce</b> WDAC GPO only</span></label></li>
 <li><label><input type="checkbox" data-k="c6"><span>Each PAW: CiTool shows <b>&lt;prefix&gt;-Enforce</b> at the Enforce package version, active + authorized, with Event 3099 <code>Status 0x0</code></span></label></li>
-<li><label><input type="checkbox" data-k="c7"><span><b>V-243450 (WPAW-00-001050)</b>: <code>CodeIntegrityPolicyEnforcementStatus = 2</code>, <b>Not a Finding</b></span></label></li>
-<li><label><input type="checkbox" data-k="c8"><span><b>V-243451 (WPAW-00-001060)</b>: <code>UsermodeCodeIntegrityPolicyEnforcementStatus = 2</code>, <b>Not a Finding</b></span></label></li>
+<li><label><input type="checkbox" data-k="c7"><span><b>V-243450 (WPAW-00-001050)</b>: <code>CodeIntegrityPolicyEnforcementStatus = 2</code>, <b>Not a Finding</b> (<code>7_DISA_STIG_CHECK.ps1</code>: PASS)</span></label></li>
+<li><label><input type="checkbox" data-k="c8"><span><b>V-243451 (WPAW-00-001060)</b>: <code>UsermodeCodeIntegrityPolicyEnforcementStatus = 2</code>, <b>Not a Finding</b> (<code>7_DISA_STIG_CHECK.ps1</code>: PASS, RESULT <code>2 / 2</code>)</span></label></li>
 <li><label><input type="checkbox" data-k="c9"><span>Known-block app blocked (3077). Approved apps and CAC/smart card sign-in work, with no unexpected 3077s</span></label></li>
 <li><label><input type="checkbox" data-k="c10"><span>After a reboot: still 2 / 2; deploy log says <i>already active</i></span></label></li>
 <li><label><input type="checkbox" data-k="c11"><span>Every FilePath rule folder is admin-only in the image (no <i>writable by</i> WARN in steps 0 and 5), because option 18 honors the rules on any folder</span></label></li>
-<li><label><input type="checkbox" data-k="c12"><span>Evidence saved (step logs, package folders, harvest records, STIG output)</span></label></li>
+<li><label><input type="checkbox" data-k="c12"><span>Evidence saved (step logs, package folders, harvest records, and the <code>7_DISA_STIG_CHECK.ps1</code> transcript of each PAW)</span></label></li>
 </ul>
 </section>
 
@@ -794,6 +809,7 @@ UsermodeCodeIntegrityPolicyEnforcementStatus : 2</code></pre></li>
 <tr><td>Step 4 <b>FAIL</b>: BOTH links are enabled</td><td>Links edited by hand in GPMC</td><td><code>.\3_GPO_set_mode.ps1 -Mode Audit</code> or <code>-Mode Enforce</code></td></tr>
 <tr><td>Step 2 created a <b>new</b> GPO you didn't expect</td><td>Different OU or settings than last time (the names follow the OU)</td><td>Set fixed GPO names in <code>GPO-Settings.psd1</code>; delete the extra GPO</td></tr>
 <tr><td>Unexpected <b>3077</b> under Enforce</td><td>An app is missing from the policy</td><td>Screen it in Audit (Day-2), or demote to Audit</td></tr>
+<tr><td>An app is blocked from one shortcut but starts from another</td><td>The shortcut starts a launcher with another original file name that never ran during the screening, e.g. Firefox's Desktop <code>Firefox.exe</code> = <code>desktop-launcher.exe</code></td><td>Start the app the way it was screened, or screen the launcher in Audit (Day-2)</td></tr>
 <tr><td>A manual install/repair fails under Enforce</td><td>MSI helper DLLs aren't allowed</td><td>Install through MECM (managed installer), or during an Audit window</td></tr>
 <tr><td>STIG reads 1 or 0 although the policy is active</td><td>Activation not complete, or a non-elevated session</td><td>Run elevated; reboot once; re-check. Confirm <code>Enabled:UMCI</code> is in the policy and Audit Mode isn't.</td></tr>
 </tbody></table></div>
@@ -810,7 +826,8 @@ UsermodeCodeIntegrityPolicyEnforcementStatus : 2</code></pre></li>
 <tr><td>4</td><td><code>4_GPO_validate_gpos.ps1</code></td><td>reference PAW</td><td>nothing</td><td><code>-Mode Audit|Enforce|Both</code> (none = both) &middot; <code>-TargetOU</code> &middot; GPO names</td></tr>
 <tr><td>5</td><td><code>5_GPO_validate_endpoint.ps1</code></td><td>reference PAW &rarr; PAWs</td><td>nothing</td><td><code>-ComputerName</code> (local without WinRM) &middot; <code>-ExpectedMode</code> (from the enabled link) &middot; <code>-BlockTestPattern</code> &middot; <code>-TargetOU</code> &middot; GPO names</td></tr>
 <tr><td>5_1</td><td><code>5_1_GPO_harvest_audit_events.ps1</code></td><td>reference PAW</td><td><code>Base-Audit-Merged.xml</code> or <code>Base-Enforce.xml</code> in <code>C:\WDAC\Source</code> (Y/N)</td><td><code>-Since LastBoot|AuditActivation</code> (<code>LastBoot</code>) &middot; <code>-StartTime</code> &middot; <code>-Level</code> (<code>FilePublisher</code>) &middot; <code>-Fallback</code> (<code>Hash</code>) &middot; <code>-ExcludedAppPattern</code> &middot; <code>-BaseXml</code> &middot; <code>-ReportOnly</code> &middot; <code>-NoConfirm</code> &middot; <code>-TargetOU</code> &middot; GPO names</td></tr>
-<tr><td>6</td><td><code>6_GPO_rollback.ps1</code></td><td>reference PAW / PAWs</td><td>rollback/removal (Y/N)</td><td><b><code>-Action DisableLinks|RemovePolicy|RemoveGpos</code></b> &middot; <code>-ComputerName</code> &middot; <code>-Force</code> &middot; <code>-NoConfirm</code> &middot; <code>-WhatIf</code></td></tr>
+<tr><td>6</td><td><code>6_GPO_rollback.ps1</code></td><td>reference PAW / PAWs</td><td>rollback/removal (Y/N)</td><td><b><code>-Action DisableLinks|RemovePolicy|RemoveGpos</code></b> &middot; <code>-ComputerName</code> &middot; <code>-TargetOU</code> &middot; GPO names &middot; <code>-Force</code> &middot; <code>-NoConfirm</code> &middot; <code>-WhatIf</code></td></tr>
+<tr><td><b>7</b></td><td><b><code>7_DISA_STIG_CHECK.ps1</code></b></td><td>each PAW you prove (elevated)</td><td>nothing; writes no file</td><td>none. The STIG evidence: V-243450 / V-243451 with the policies behind them</td></tr>
 <tr><td>&ndash;</td><td><code>Deploy-WDACPolicy.ps1</code></td><td>PAWs (run by the GPO)</td><td>raises the CodeIntegrity log; deploys the .cip with CiTool</td><td><code>-Mode</code> &middot; <code>-PayloadPath</code> &middot; <code>-NoConfirm</code> (always passed by the GPO)</td></tr>
 <tr><td>&ndash;</td><td><code>GPO-Settings.psd1</code>, <code>WDAC-GPO-Common.ps1</code>, <code>WDAC-Harvest.ps1</code>, <code>WDAC-Harvest-Worker.ps1</code>, <code>WDAC-Version.ps1</code>, <code>WDAC-Confirm.ps1</code></td><td colspan="3">settings and helpers (dot-sourced or started by the steps; you don't run them)</td></tr>
 </tbody></table></div>
@@ -887,7 +904,7 @@ UsermodeCodeIntegrityPolicyEnforcementStatus : 2</code></pre></li>
 <li><a href="https://github.com/dcodev1702/STIG-WDAC-WIN11-25H2/blob/main/OCT_2026/GPO/README.md">OCT_2026/GPO/README.md</a><span>The full reference: architecture, every check, the screening, the tests and a proving-ground procedure</span></li>
 <li><a href="https://github.com/dcodev1702/STIG-WDAC-WIN11-25H2/tree/main/OCT_2026/GPO/scripts">OCT_2026/GPO/scripts</a><span>Steps 0&ndash;6 and 5_1, Deploy-WDACPolicy.ps1, GPO-Settings.psd1</span></li>
 <li><a href="https://github.com/dcodev1702/STIG-WDAC-WIN11-25H2/tree/main/OCT_2026/GPO/policy">OCT_2026/GPO/policy</a><span>The policy kit: Base-Audit.xml, PolicyGuid.txt, SHA256SUMS.txt</span></li>
-<li><a href="https://github.com/dcodev1702/STIG-WDAC-WIN11-25H2/blob/main/OCT_2026/scripts/7_DISA_STIG_CHECK.ps1">OCT_2026/scripts/7_DISA_STIG_CHECK.ps1</a><span>Formatted STIG report for V-243450 / V-243451</span></li>
+<li><a href="https://github.com/dcodev1702/STIG-WDAC-WIN11-25H2/blob/main/OCT_2026/GPO/scripts/7_DISA_STIG_CHECK.ps1">OCT_2026/GPO/scripts/7_DISA_STIG_CHECK.ps1</a><span>The STIG report for V-243450 / V-243451 (the same file as in OCT_2026/scripts)</span></li>
 </ul></div>
 </div>
 </section>

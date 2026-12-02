@@ -78,7 +78,7 @@
     Requires:  Windows PowerShell 5.1 or PowerShell 7, elevated (the GPO scripts refuse to start otherwise), on a
                domain-joined computer whose account is in AD; RSAT ActiveDirectory and GroupPolicy modules,
                ConfigCI, CiTool.exe, and the administrative share of the -WorkRoot drive.
-    Results:   138 checks, 0 FAIL in Windows PowerShell 5.1 and in PowerShell 7 (2026-12-01).
+    Results:   141 checks, 0 FAIL in Windows PowerShell 5.1 and in PowerShell 7 (2026-12-01).
     Repo:      https://github.com/dcodev1702/STIG-WDAC-WIN11-25H2 (OCT_2026/GPO/tests)
     ASCII-only source.
 
@@ -193,6 +193,19 @@ try {
     ConvertFrom-CIPolicy -XmlFilePath $KitAudit -BinaryFilePath $Cip | Out-Null
     $Bytes = [IO.File]::ReadAllBytes($Cip)
     Assert-That ($Bytes.Length -gt 0) 'Kit Base-Audit.xml compiles' "$($Bytes.Length) bytes"
+
+    # Files shared with the single-device scripts must stay byte-identical in all three folders (the STIG check above all:
+    # it is the proof both flows hand to the user). A folder that isn't next to this one (scripts copied alone) is INFO.
+    $Others = @('scripts', 'scripts\pwsh_5.1' | ForEach-Object { Join-Path (Split-Path (Split-Path $ScriptsPath -Parent) -Parent) $_ })
+    foreach ($F in '7_DISA_STIG_CHECK.ps1', 'WDAC-Confirm.ps1', 'WDAC-Version.ps1') {
+        $Mine = Join-Path $ScriptsPath $F
+        if (-not (Test-Path -LiteralPath $Mine)) { Assert-That $false "Shared $F" "missing in $ScriptsPath"; continue }
+        $Copies = @($Others | ForEach-Object { Join-Path $_ $F } | Where-Object { Test-Path -LiteralPath $_ })
+        if (-not $Copies.Count) { Add-TestResult 'INFO' "Shared $F" 'no OCT_2026\scripts copies next to this folder - not compared'; continue }
+        $Want = (Get-FileHash -LiteralPath $Mine -Algorithm SHA256).Hash
+        $Diff = @($Copies | Where-Object { (Get-FileHash -LiteralPath $_ -Algorithm SHA256).Hash -ne $Want })
+        Assert-That ($Diff.Count -eq 0) "Shared $F identical" "$($Copies.Count + 1) copies$(if ($Diff) { '; differs: ' + ($Diff -join ', ') })"
+    }
 
     # ------------------------------------------------------------ 2. helpers
     # OU-in-domain check against a made-up domain: its own OUs pass (any case, spaces); another domain, a look-alike

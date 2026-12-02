@@ -815,7 +815,7 @@ It offers two routes: **Route A** gives the policy a new GUID, and every step is
 | `5_audit_merged_events.ps1` | `-AcceptRemaining` · `-Overwrite` |
 | `6_enforce_policy.ps1` | `-ExcludedAppPattern` (`''`) · `-NoConfirm` · `-PrepareOnly` (prepare and check `Base-Enforce.xml` only, without compiling or deploying, for the GPO guide) |
 | `WDAC-Confirm.ps1` *(helper, dot-sourced by 1, 4, 6)* | `Confirm-WdacChange`: the yellow Y/N prompt. Identical in `scripts\`, `scripts\pwsh_5.1\` and `C:\WDAC\GPO\scripts\`. |
-| `7_DISA_STIG_CHECK.ps1` | — |
+| `7_DISA_STIG_CHECK.ps1` | — (run it on the PAW, elevated). The same file is in `scripts\`, `scripts\pwsh_5.1\` and `GPO\scripts\`: it proves the STIG result of either flow. |
 | `8_validate_multipolicy_layout.ps1` | — |
 | `Get-Blocked_CI_Events.ps1` | — (last 15 min of `3077`) |
 | `Export-CIEventEvidence.ps1` | `-EvtxPath` · `-StartTime` (default: `AuditRoundStart.txt`) · `-EventId` (`3076` \| `3077`) · `-OutCsv` / `-OutMd` (default: `C:\WDAC\Logs\CI-Evidence-<id>-<timestamp>.*`) |
@@ -845,7 +845,7 @@ Both editions have the same file names and behavior. The 5.1 copies in `scripts\
 4. ASCII-only text.
 5. A `#Requires -PSEdition Desktop` guard on the scripts that use ConfigCI.
 
-`Export-CIEventEvidence.ps1`, `New-WDACRunReport.ps1` and `WDAC-Version.ps1` (the date-based version helper, dot-sourced by scripts 1, 4 and 6) need no ConfigCI and are identical in both folders. `WDAC-Version.ps1` is also identical to the copy in `C:\WDAC\GPO\scripts\`.
+`Export-CIEventEvidence.ps1`, `New-WDACRunReport.ps1`, `7_DISA_STIG_CHECK.ps1` and `WDAC-Version.ps1` (the date-based version helper, dot-sourced by scripts 1, 4 and 6) need no ConfigCI and are identical in both folders. `7_DISA_STIG_CHECK.ps1`, `WDAC-Version.ps1` and `WDAC-Confirm.ps1` are also identical to the copies in `OCT_2026\GPO\scripts\`.
 
 ## Appendix C — Agent Handover and Audit Log Protocol
 

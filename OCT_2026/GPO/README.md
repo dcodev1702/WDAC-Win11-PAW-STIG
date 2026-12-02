@@ -40,7 +40,7 @@
 
 ![WDAC multi-policy GPO deployment: a reference PAW builds one package at a time from the shared policy kit and publishes it to the Audit or the Enforce GPO in SYSVOL; both GPOs are linked to the target OU with exactly one link enabled; Windows 11 endpoints run Deploy-WDACPolicy.ps1 as SYSTEM from the startup script and a scheduled task, verify the SHA-256 hash, raise the CodeIntegrity log and deploy the {GUID}.cip with CiTool only when the version is higher; in Audit the reference PAW screens its 3076 events with 5_1 until clean, and only then is the Enforce package built from the same rules](images/WDAC-GPO-Architecture.png)
 
-<sub>Source: [`images/WDAC-GPO-Architecture.svg`](images/WDAC-GPO-Architecture.svg) · 1600 × 1826, generated from [`images/WDAC-GPO-Architecture.spec.json`](images/WDAC-GPO-Architecture.spec.json). The PNG is rendered from the SVG at 2x: edit the spec, regenerate the SVG, re-render the PNG, and keep all three.</sub>
+<sub>Source: [`images/WDAC-GPO-Architecture.svg`](images/WDAC-GPO-Architecture.svg) · 1600 × 1844, generated from [`images/WDAC-GPO-Architecture.spec.json`](images/WDAC-GPO-Architecture.spec.json). The PNG is rendered from the SVG at 2x: edit the spec, regenerate the SVG, re-render the PNG, and keep all three.</sub>
 
 ### 1.2 The Flow
 
@@ -50,6 +50,7 @@
 | **Audit round** | `1 -Mode Audit` → `2 -Mode Audit` → `4` → `3 -Mode Audit` → `5` | The Audit package goes to the OU. Endpoints log what the policy **would** block (Event 3076) and block nothing. |
 | **Screen** | reboot the reference PAW, use every application → `5_1` | `5_1` reads the 3076 events since the last boot. Files left to allow become rules in `Base-Audit-Merged.xml`; publish them as the **next Audit round** and screen again. When nothing is left, `5_1` reports **CLEAN** and writes `Base-Enforce.xml`. |
 | **Enforce** | `1 -Mode Enforce` → `2 -Mode Enforce` → `4` → `3 -Mode Enforce` → `5` | The Enforce package carries exactly the screened rules, with Audit Mode OFF. Every file it doesn't allow is **blocked**. |
+| **Prove** | `7` on each PAW, then reboot and `7` again | `7_DISA_STIG_CHECK.ps1` reports **V-243450 and V-243451: `2 / 2`, both PASS**, and the policies that produce them. |
 
 Microsoft's guidance is the same: *"All App Control for Business policy changes should be deployed in audit mode before proceeding to enforcement."* Step 1 enforces it: an Enforce build without a CLEAN screening of the published Audit version stops at a yellow Y/N prompt (§6.2).
 
@@ -168,7 +169,11 @@ All scripts are in `C:\WDAC\GPO\scripts\`. Each one writes a transcript and a PA
 | 4 | `4_GPO_validate_gpos.ps1` | nothing | `GPO validation: PASSED`; Audit < Enforce |
 | 3 | `3_GPO_set_mode.ps1 -Mode Enforce` | switches to the Enforce link (asks first) | `Set mode Enforce: PASSED` |
 | 5 | `5_GPO_validate_endpoint.ps1 -BlockTestPattern <regex>` | nothing | `Endpoint validation (Enforce): PASSED`; **STIG 2 / 2** |
+| **7** | **`7_DISA_STIG_CHECK.ps1`**, on each PAW you prove (elevated), and again after a reboot | nothing | **`RESULT   2 / 2 = ENFORCING / ENFORCING   V-243450 PASS   V-243451 PASS`**: the STIG evidence for this whole effort |
 | 6 | `6_GPO_rollback.ps1 -Action …` | rollback / removal (asks first) | as stated |
+
+> [!IMPORTANT]
+> **`7_DISA_STIG_CHECK.ps1` is the result this solution exists for.** It reads `Win32_DeviceGuard` on the PAW it runs on and reports the two Microsoft Windows PAW STIG checks, **V-243450 (WPAW-00-001050)** kernel mode and **V-243451 (WPAW-00-001060)** user mode, with the App Control policies that produce each value. Run it at any stage. During the Audit rounds it shows the expected `2 / 1` (or `1 / 1`); after Enforce it must show `2 / 2`. It is one self-contained, read-only file, so copy it to any PAW and run it there. To keep the report as evidence, run it inside a transcript: `Start-Transcript ".\STIG-$env:COMPUTERNAME.log"; .\7_DISA_STIG_CHECK.ps1; Stop-Transcript`.
 
 **Quick start (one enclave):**
 
@@ -189,7 +194,10 @@ Set-Location C:\WDAC\GPO\scripts
 .\2_GPO_create_gpos.ps1 -Mode Enforce
 .\4_GPO_validate_gpos.ps1
 .\3_GPO_set_mode.ps1 -Mode Enforce
-.\5_GPO_validate_endpoint.ps1 -ComputerName PAW01, PAW02 -BlockTestPattern 'MyBlockedApp'
+Start-Process wsl.exe                            # on a PAW: the known-block test (the kit denies WSL) - must fail
+.\5_GPO_validate_endpoint.ps1 -ComputerName PAW01, PAW02 -BlockTestPattern 'wsl\.exe'
+# --- prove it: on each PAW, elevated (and again after a reboot)
+.\7_DISA_STIG_CHECK.ps1                          # RESULT 2 / 2 = ENFORCING / ENFORCING
 ```
 
 ---
@@ -314,7 +322,7 @@ Step 3 needs only the GPO of the requested mode to exist, links a published GPO 
 | 3076 / 3077 since deployment | reported; 3076 in Audit points to `5_1` |
 | FilePath rule folders of the published manifest, checked on the endpoint | admin-only; a missing or user-writable folder is a WARN, worded for option 18 (§3.2) |
 
-After the table, step 5 prints the **STIG check** for each computer: **green** `2 (ENFORCING)` = compliant, **yellow** `1 (AUDIT)` = logs only, **red** `0 (OFF)` = App Control is not active.
+After the table, step 5 prints the **STIG check** for each computer: **green** `2 (ENFORCING)` = compliant, **yellow** `1 (AUDIT)` = logs only, **red** `0 (OFF)` = App Control is not active. For the full STIG report of a PAW (findings, which policies produce each value, rule options, Windows built-in policies), run `.\7_DISA_STIG_CHECK.ps1` on it.
 
 ---
 
@@ -324,12 +332,12 @@ After the table, step 5 prints the **STIG check** for each computer: **green** `
 
 <sub>Source: [`images/WDAC-GPO-Harvest.svg`](images/WDAC-GPO-Harvest.svg) · 1600 × 1487, generated from [`images/WDAC-GPO-Harvest.spec.json`](images/WDAC-GPO-Harvest.spec.json). The PNG is rendered from the SVG at 2x.</sub>
 
-`5_1` replaces the Wizard's conversion of audit events into rules. Run it **on the reference PAW**, after the PAW runs the published Audit package, **after a reboot** (so drivers, services and startup items load under that Audit version) and **after every application has been used**:
+`5_1` replaces the Wizard's conversion of audit events into rules. Run it **on the reference PAW**, after the PAW runs the published Audit package, **after a reboot** (so drivers, services and startup items load under that Audit version) and **after every application has been used, started the way users start it**. Only files that ran get a rule, and a shortcut can start a different program: Firefox's Desktop icon, for example, is Mozilla's `desktop-launcher.exe`, which a `firefox.exe` rule doesn't cover. Start apps from the Desktop, the Start menu and the taskbar, as your users do.
 
 ```powershell
 .\5_1_GPO_harvest_audit_events.ps1                                   # events since the last boot (default)
 .\5_1_GPO_harvest_audit_events.ps1 -ReportOnly                       # show what it would do; write no policy
-.\5_1_GPO_harvest_audit_events.ps1 -ExcludedAppPattern 'Mozilla|Firefox'   # apps that must stay BLOCKED
+.\5_1_GPO_harvest_audit_events.ps1 -ExcludedAppPattern '(?i)(^|\\)wsl\.exe$'   # apps that must stay BLOCKED (here: WSL, denied by the kit)
 .\5_1_GPO_harvest_audit_events.ps1 -Since AuditActivation            # since this Audit version was activated (Event 3099)
 .\5_1_GPO_harvest_audit_events.ps1 -StartTime '2026-12-01 08:00'
 ```
@@ -347,13 +355,13 @@ After the table, step 5 prints the **STIG check** for each computer: **green** `
 | **One item per file**, across all its events and hashes | The same file loads many times; it needs one decision |
 | **Kernel (131) and user (12) scenarios kept apart** | A driver and a user-mode file need rules in different signing scenarios |
 | **Deny rules of the base first**: file hash, file name + version range, file attributes of a denied signer, each only in the scenario that references it | An allow rule never beats a deny rule. A hit is reported as *Blocked by a deny rule* and **stays blocked** under Enforce. |
-| **`-ExcludedAppPattern`** (path, original file name, product, publisher or process) | Applications that must stay blocked get no rule |
+| **`-ExcludedAppPattern`** (path, original file name, product, publisher or process) | Applications that must stay blocked get no rule. An exclusion wins over a deny match, so a file the kit denies on purpose (`wsl.exe`: `ID_DENY_WSL`) no longer keeps the result at GAPS: exclude it and the screening can report CLEAN. |
 | **Flags**: kernel · unsigned · user-writable · user profile · temp or download folder · wildcard · not on disk · changed since the event | Each is shown in the proposed list and the evidence, so you can judge before you answer Y |
 
 ### 9.3 How It Builds and Proves
 
 1. The proposed rules are printed and written to `Harvest\<stamp>\harvest-evidence.md` and `.csv` (user names replaced with `%USERPROFILE%`). Then the **yellow Y/N prompt**.
-2. **Files on disk:** the ConfigCI worker (`WDAC-Harvest-Worker.ps1`, in Windows PowerShell 5.1) builds rules at `-Level FilePublisher` with `-Fallback Hash` (the defaults) and merges them **into the published Audit package's own XML, base first**.
+2. **Files on disk:** the ConfigCI worker (`WDAC-Harvest-Worker.ps1`, in Windows PowerShell 5.1) builds rules at `-Level FilePublisher` with `-Fallback Hash` (the defaults) and merges them **into the published Audit package's own XML, base first**. It copies the files to a staging folder and scans them with **one** `Get-SystemDriver` call, because ConfigCI parses every catalog in `CatRoot` (about 30 s on a PAW) once per call: one call per file took about 40 minutes for 74 files, one scan takes about a minute. The rules are the same (they don't contain the path); the friendly names get the original paths back, and the copies are deleted.
 3. **Files no longer on disk:** SHA1 and SHA256 Authenticode hash rules from the event, in the scenario it was audited in (Microsoft: the event log has enough information to allow such files by editing the policy XML).
 4. The merged policy gets the base's **options, settings and HVCI value back exactly** (`Merge-CIPolicy` would union options), and every FriendlyName loses user names.
 5. **Gate** before anything is written: identity, options = the base's, **every base rule kept** (compared by content, because `Merge-CIPolicy` renames IDs), every FileAttrib names a file, unique rule IDs, `cipolicy.xsd` schema, portability, and a compile test. Any FAIL stops with `C:\WDAC\Source` untouched.
@@ -377,7 +385,9 @@ Every run writes `Harvest\<stamp>\harvest.json` (window, event counts, files per
 .\2_GPO_create_gpos.ps1 -Mode Enforce
 .\4_GPO_validate_gpos.ps1                       # both GPOs: same GUID, Audit < Enforce
 .\3_GPO_set_mode.ps1 -Mode Enforce              # refuses an Enforce package that isn't above the published Audit
-.\5_GPO_validate_endpoint.ps1 -ComputerName PAW01, PAW02 -BlockTestPattern 'MyBlockedApp'
+Start-Process wsl.exe                            # on a PAW: the known-block test (the kit denies WSL) - must fail
+.\5_GPO_validate_endpoint.ps1 -ComputerName PAW01, PAW02 -BlockTestPattern 'wsl\.exe'
+.\7_DISA_STIG_CHECK.ps1                         # on each PAW you prove: RESULT 2 / 2, both findings PASS
 ```
 
 What happens on each endpoint at its next refresh: the Audit GPO no longer applies, so GPP **removes** `WDAC-GPO-Deploy-Audit`; the Enforce GPO creates `WDAC-GPO-Deploy-Enforce`, which replaces the Audit version with the higher Enforce version **in place, without a reboot**.
@@ -389,7 +399,7 @@ What happens on each endpoint at its next refresh: the Audit GPO no longer appli
 | `Win32_DeviceGuard` | **V-243450 kernel `2 (ENFORCING)` / V-243451 user `2 (ENFORCING)` — both PASS** |
 | 3077 | Only the block-test app (expected with `-BlockTestPattern`). Anything else appears as *blocks to review*. |
 
-**Then prove the block and the reboot:** launching the block-test app shows *"Your organization used App Control for Business to block this app"*; after a **reboot**, step 5 still passes, the deploy log shows the startup script (*"… is already active. run as NT AUTHORITY\SYSTEM from \\<domain>\SysVol\…"*) and the GroupPolicy/Operational log shows events **4018 / 5018**.
+**Then prove the block and the reboot:** launching the block-test app shows *"Your organization used App Control for Business to block this app"*; after a **reboot**, step 5 still passes, the deploy log shows the startup script (*"… is already active. run as NT AUTHORITY\SYSTEM from \\<domain>\SysVol\…"*) and the GroupPolicy/Operational log shows events **4018 / 5018**. Then run `.\7_DISA_STIG_CHECK.ps1` on that PAW and keep its output (in a transcript) as the STIG evidence: **`RESULT   2 / 2 = ENFORCING / ENFORCING   V-243450 PASS   V-243451 PASS`**, with the organization policy `<prefix>-Enforce` at the Enforce package version.
 
 ---
 
@@ -433,7 +443,7 @@ The endpoint script never removes a policy, so publishing a package with a **new
 3. `.\6_GPO_rollback.ps1 -Action RemoveGpos` — deletes the old pair.
 4. Run the flow from §4 with the new kit: step 2 creates fresh GPOs.
 
-If another GPO pair already carries the new GUID, point `AuditGpoName` / `EnforceGpoName` in `GPO-Settings.psd1` at that pair instead, and retire the old pair with the same three actions (run with the old pair's names).
+If another GPO pair already carries the new GUID, point `AuditGpoName` / `EnforceGpoName` in `GPO-Settings.psd1` at that pair instead, and retire the old pair with the same three actions (run with the old pair's names). If that pair's packages were built by older scripts from another source (their `manifest.json` has no `PolicyXml`), `5_1` would merge into that old source: run the first screening with **`-BaseXml C:\WDAC\Source\Base-Audit.xml`** so the rules land in the kit, then publish the result as an Audit round and screen again before Enforce (§13.2 shows this run).
 
 ---
 
@@ -473,16 +483,16 @@ Both tests run elevated, in Windows PowerShell 5.1 or PowerShell 7, and write on
 .\tests\Test-WdacHarvest.ps1          # results: %TEMP%\WDAC-Harvest-Test-<stamp>\Test-WdacHarvest.csv
 ```
 
-**Results (2026-12-01, kit `{352CC1A2-…}` v2026.11.22.1, on the lab reference PAW):**
+**Results (2026-12-02, kit `{352CC1A2-…}` v2026.11.22.1, on the lab reference PAW):**
 
 | Test | Windows PowerShell 5.1 | PowerShell 7 |
 |---|---|---|
-| Portability | 138 checks: 121 OK, 17 INFO, **0 FAIL** | 138 checks: 121 OK, 17 INFO, **0 FAIL** |
-| Harvest | 47 checks: 43 OK, 4 INFO, **0 FAIL** | 47 checks: 43 OK, 4 INFO, **0 FAIL** |
+| Portability | 141 checks: 124 OK, 17 INFO, **0 FAIL** | 141 checks: 124 OK, 17 INFO, **0 FAIL** |
+| Harvest | 48 checks: 44 OK, 4 INFO, **0 FAIL** | 48 checks: 44 OK, 4 INFO, **0 FAIL** |
 
-- Both simulated enclaves built Audit `2026.12.1.2` and Enforce `2026.12.1.4` from the kit, with **byte-identical** `.cip` files (Audit `632ABACD…`, Enforce `358DE059…`). The Audit package kept all 12 kit options and the Enforce package 11 (Audit Mode off); **option 18 stayed in both**.
+- Both simulated enclaves built Audit `2026.12.2.1` and Enforce `2026.12.2.3` from the kit, with **byte-identical** `.cip` files (Audit `03E1121E…`, Enforce `777C0402…`). The Audit package kept all 12 kit options and the Enforce package 11 (Audit Mode off); **option 18 stayed in both**.
 - Refused with nothing changed: the other enclave's OU, a container, identical GPO names, a publish without confirmation, a user-profile rule, Enforce without `Base-Enforce.xml`, Enforce without a screening, `5_1` on a device that doesn't run the published package, and a publish into a GPO that carries another policy GUID (step 0 FAILs that row).
-- The harvest built 16 rules for 8 files (3 from the file on disk, 3 from event hashes, 1 kept blocked by a deny rule, 1 excluded), kept every base rule and option, named no user, and the CLEAN screening produced `Base-Enforce.xml` with the same rules. 93 real 3076 events of this PAW parsed.
+- The harvest built 16 rules for 8 files (3 from the file on disk, 3 from event hashes, 1 kept blocked by a deny rule, 1 excluded), kept every base rule and option, named no user, and the CLEAN screening produced `Base-Enforce.xml` with the same rules. The driver on disk (`null.sys`) got its rule in the **kernel** scenario. 200 real 3076 events of this PAW parsed.
 - The real domain's GPOs, links and active policies were identical before and after.
 - The INFO rows show what the checks report on this PAW: `C:\admin` is writable by *Authenticated Users* (with option 18 that rule **is** honored — fix it in the image, §3.2), five FilePath rule folders don't exist on this PAW, and its CodeIntegrity log was still 100 MB (the endpoint script raises it with the first package).
 
@@ -497,7 +507,20 @@ Use this on the reference PAW before you trust the GPOs with more. It proves a *
 | P2 | `.\3_GPO_set_mode.ps1 -Mode Audit -GpUpdate`, wait ~2 min, `.\5_GPO_validate_endpoint.ps1` | task deployed the Audit version; CodeIntegrity log raised (1003); **UMCI 1**; PASSED |
 | P3 | Reboot; use every application; `.\5_1_GPO_harvest_audit_events.ps1 -ReportOnly`, then without `-ReportOnly` | the proposed list makes sense; RULES BUILT (repeat the Audit round) or CLEAN |
 | P4 | `1`, `2 -Mode Enforce`, `4`, `3 -Mode Enforce -GpUpdate`, wait ~2 min, `5 -BlockTestPattern <regex>` | *Audit before Enforce* OK; Audit task removed; Audit → Enforce in place; **2 / 2**; PASSED |
-| P5 | Run every approved app; launch the block-test app; reboot; step 5 again | apps work; block-test app blocked (3077); GP events 4018/5018; **2 / 2** |
+| P5 | Run every approved app; launch the block-test app; reboot; step 5 again; `.\7_DISA_STIG_CHECK.ps1` | apps work; block-test app blocked (3077); GP events 4018/5018; STIG check **2 / 2**, both findings PASS |
+
+**Proven on the lab reference PAW on 2026-12-02 with these scripts** (the OU's only computer; GPOs taken over from an earlier pair that already carried the kit's GUID, §11.4):
+
+| Time | Step | Result |
+|---|---|---|
+| 08:20 | `5_1 -BaseXml C:\WDAC\Source\Base-Audit.xml` on the earlier Audit package's events | 259 × 3076 → 92 files: RULES BUILT for 90 (276 rules: 33 FilePublisher, 41 hash from the file, 16 hash from the event); `wsl.exe` stays blocked by the kit's deny rule; every gate OK |
+| 09:02 | `1`, `2`, `4 -Mode Audit`; `gpupdate /force` | Audit v2 `2026.12.2.1` active at 09:04 through the task; CodeIntegrity log raised to 500 MB; step 5 PASSED, **0 new 3076** |
+| 09:35 | Reboot; use the applications | 3 × 3076 since boot, all `wsl.exe` |
+| 09:40 | `5_1 -ExcludedAppPattern '(?i)(^\|\\)wsl\.exe$'` | **CLEAN in 24 s**; `Base-Enforce.xml` = the Audit v2 rules, Audit Mode off |
+| 09:41 | `1`, `2 -Mode Enforce`; `4`; `3 -Mode Enforce -GpUpdate` | *Audit before Enforce* OK; Enforce `2026.12.2.2` active at 09:42:55, **in place, no reboot** |
+| 09:43 | `wsl.exe`; `5 -BlockTestPattern 'wsl\.exe'`; `7_DISA_STIG_CHECK.ps1` | `wsl.exe` blocked (3077); step 5 PASSED; **RESULT 2 / 2, V-243450 and V-243451 PASS** |
+
+The first harvest took 41 minutes, because the rule worker then made one ConfigCI call per file (§9.3); with one catalog scan for all files it takes about a minute.
 
 The earlier two-package flow was proven this way in the lab in October 2026: a first-time deployment from no policy to Audit (STIG `2/1`) and then Enforce in place (STIG `2/2`), surviving a cold boot through both the startup script and the task, and a demotion from Enforce to Audit in place without a reboot (record: `C:\WDAC\GPO\Logs\GPO-Walkthrough-Log.md`).
 
@@ -525,6 +548,7 @@ The earlier two-package flow was proven this way in the lab in October 2026: a f
 | Deploy log **2006** *CodeIntegrity … log NOT raised* | `wevtutil` failed, or a manual run without `-NoConfirm` | Check the log text; the policy itself was still deployed |
 | Step 5: *"WDAC-GPO-Deploy-<Mode> not present"* | The endpoint hasn't refreshed Group Policy yet | `gpupdate /target:computer /force` on it, wait ~1–2 min |
 | Step 5: *applied GPOs* missing the WDAC GPO | Computer not in the OU, link disabled, or security filtering | Check the computer DN; `4_GPO_validate_gpos.ps1`; `gpresult /scope computer /r` |
+| Under Enforce, an app is blocked (3077) from one shortcut but starts from another | The shortcut starts a launcher with another original file name that never ran during the screening, e.g. Firefox's Desktop `Firefox.exe` = Mozilla's `desktop-launcher.exe` | Start the app the way it was screened, or screen the launcher in Audit (§11.1) |
 | Deploy log **2001** *"newer version active … not downgrading"* | You switched Enforce → Audit, or published an older package | Build a new, higher Audit package (§11.2) |
 | Deploy log **2002** *another custom base policy* | A different base policy is active (intersection) | Remove that policy, or keep that device out of the OU |
 | Deploy log **3004** *hash mismatch* | Payload in SYSVOL altered, or SYSVOL replication incomplete | `4_GPO_validate_gpos.ps1` (checks every DC); re-run step 2 |
@@ -553,8 +577,9 @@ The earlier two-package flow was proven this way in the lab in October 2026: a f
 | `5_GPO_validate_endpoint.ps1` | `-ComputerName` (this computer, checked locally without WinRM; other names use WinRM) · `-ExpectedMode` (from the enabled link) · `-BlockTestPattern` (`''`) · `-TargetOU` · GPO names |
 | `5_1_GPO_harvest_audit_events.ps1` | `-Since LastBoot\|AuditActivation` (`LastBoot`) · `-StartTime` · `-Level FilePublisher\|SignedVersion\|Publisher\|Hash` (`FilePublisher`) · `-Fallback` (`Hash`) · `-ExcludedAppPattern` (`''`) · `-BaseXml` (the published Audit package's XML) · `-ReportOnly` · `-NoConfirm` · `-TargetOU` · GPO names |
 | `6_GPO_rollback.ps1` | **`-Action DisableLinks\|RemovePolicy\|RemoveGpos`** · `-ComputerName` (this computer) · `-TargetOU` · `-AuditGpoName` · `-EnforceGpoName` · `-Force` · `-NoConfirm` · `-WhatIf` |
+| `7_DISA_STIG_CHECK.ps1` | — (none). Run it **on** the PAW, elevated; it reads that device only and writes no file. |
 | `Deploy-WDACPolicy.ps1` *(endpoint, run by the GPO)* | `-Mode Audit\|Enforce` · `-PayloadPath` (its own folder) · `-NoConfirm` (always passed by the GPO) |
-| `WDAC-GPO-Common.ps1`, `WDAC-Harvest.ps1`, `WDAC-Harvest-Worker.ps1`, `WDAC-Version.ps1`, `WDAC-Confirm.ps1` *(helpers)* | Dot-sourced or started by the steps. `WDAC-Version.ps1` and `WDAC-Confirm.ps1` are byte-identical to the copies in `OCT_2026/scripts/` and `OCT_2026/scripts/pwsh_5.1/`; keep all three in step. |
+| `WDAC-GPO-Common.ps1`, `WDAC-Harvest.ps1`, `WDAC-Harvest-Worker.ps1`, `WDAC-Version.ps1`, `WDAC-Confirm.ps1` *(helpers)* | Dot-sourced or started by the steps. `WDAC-Version.ps1`, `WDAC-Confirm.ps1` and `7_DISA_STIG_CHECK.ps1` are byte-identical to the copies in `OCT_2026/scripts/` and `OCT_2026/scripts/pwsh_5.1/`; keep all three in step (the portability test checks it). |
 | `tests\Test-WdacGpoPortability.ps1`, `tests\Test-WdacHarvest.ps1` *(change nothing)* | `-KitPath` (`..\policy`) · `-ScriptsPath` (`..\scripts`) · `-WorkRoot` (`%TEMP%\…-<stamp>`). Keep `-WorkRoot` short: Windows PowerShell 5.1 can't write the simulated SYSVOL paths past 260 characters. |
 
 ## Appendix B — What the GPOs Contain
