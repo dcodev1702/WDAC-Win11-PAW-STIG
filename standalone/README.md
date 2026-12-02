@@ -356,7 +356,7 @@ Run every command below **on the PAW**: inside `Enter-PSSession -Session $PAWSes
 
 > [!NOTE]
 > **Or start from the shared policy kit** in [`../policy/`](../policy/), the same base the GPO deployment uses: copy `Base-Audit.xml` and `PolicyGuid.txt` into `C:\WDAC\Source\` and check them against `SHA256SUMS.txt` ([policy/README.md](../policy/README.md)), then skip the Wizard steps below and continue with Step 1.1. The kit already has Audit Mode, UMCI, Managed Installer and both Microsoft block lists. Two things to know:
-> - **Step 1.1 turns option 18 OFF.** `0_1_validate_base_policy.ps1` requires runtime FilePath rule protection ON (this guide's rule), while the kit keeps option 18 *Disabled:Runtime FilePath Rule Protection* on purpose (see the [GPO README §3.2](../gpo/README.md#32-one-policy-kit-four-enclaves)). Run Step 1.1 with `-ReportOnly` first to see exactly what it would change.
+> - **Option 18 stays.** The kit has option 18 *Disabled:Runtime FilePath Rule Protection* on purpose (see the [GPO README §3.2](../gpo/README.md#32-one-policy-kit-four-enclaves)). Steps 1.1, 5 and 7 keep it when the policy they start from has it, and Step 1.1 reports it as a `WARN`: with option 18, Windows honors FilePath rules on **any** folder, so every FilePath rule folder must be admin-only in the image. A Wizard-built baseline without option 18 stays without it.
 > - **The kit denies WSL and MSBuild**, like the Wizard's block lists below (`-AllowWSL` in Step 1.1 lifts the WSL deny).
 
 1. Launch the **App Control Policy Wizard** → **Policy Creator** → **Base Policy**.
@@ -405,7 +405,8 @@ Run every command below **on the PAW**: inside `Enter-PSSession -Session $PAWSes
 |---|---|
 | `PolicyType = Base Policy` and `PolicyID = BasePolicyID` (Multiple Policy Format) | `FAIL` → `STOP:` (recreate in the Wizard) |
 | The 10 required options (0, 2, 3, 6, 9, 10, 11, **13**, 16, 17) | Missing → `FIX` (turned ON) |
-| The 5 forbidden options (14, 15, 18, 19, 20) | Present → `FIX` (turned OFF) |
+| The 4 forbidden options (14, 15, 19, 20) | Present → `FIX` (turned OFF) |
+| Option 18 *Disabled:Runtime FilePath Rule Protection* | Present → `WARN`, **kept** (every FilePath rule folder must then be admin-only) |
 | Both recommended block lists merged | `WARN` if a scenario has no deny rules |
 | 6 WSL deny rules | `WARN`, or `FIX` (removed) with `-AllowWSL` |
 | `-ExcludedAppPattern` already matches the base policy | `WARN` (scripts 4/6 would stop on a false positive) |
@@ -541,7 +542,7 @@ Findings are tagged `FIXED` / `REMOVED` / `WARN` and saved to `C:\WDAC\Logs\Even
 **Script 4:**
 1. Merges the base, `-BaseXml` (default `Base-Audit.xml`) (**first**) + `Events-Allow.xml` (**second**) → `Base-Audit-Merged.xml`. For a later round, the base is `Base-Enforce.xml` (§11 Option D).
 2. Adds FilePath rules for `-AdditionalFolderRules`, skipping, with a warning, any folder that doesn't exist or that standard users can write to.
-3. Re-asserts the ON options (0, 2, 3, 6, 9, 10, 11, **13**, 16, 17) and strips the OFF options (14, 15, 18, 19, 20).
+3. Re-asserts the ON options (0, 2, 3, 6, 9, 10, 11, **13**, 16, 17) and strips the OFF options (14, 15, 19, 20); option 18 is stripped only when the base doesn't have it (an event policy can leak it in).
 4. Stamps `PAW-WDAC-Audit-Merged` / `PAW-AUDIT-MERGED-v2` / the next date-based version, higher than everything known (e.g. `2026.10.23.2`), and saves `C:\WDAC\Compiled\PAW-WDAC-Audit-Merged_v<version>.xml` next to the `.cip` archive.
 5. **Gate:** no uncompilable `FileAttrib`, same GUID, Audit Mode / Supplemental / Boot Audit ON, block-test app absent.
 6. Compiles, deploys, writes `C:\WDAC\Events\ScreenStart.txt`, and shows the STIG values and CiTool inventory.
@@ -587,7 +588,7 @@ If a different `Base-Enforce.xml` already exists, script 5 **never overwrites it
 ```
 
 1. Uses the newest `Base-Enforce*.xml` and compares it with the **screened** `Base-Audit-Merged.xml`.
-2. Ensures options 0, 2, 6, 9, 10, 11, **13**, 16, 17 are ON and 3, 14, 15, 18, 19, 20 are OFF.
+2. Ensures options 0, 2, 6, 9, 10, 11, **13**, 16, 17 are ON and 3, 14, 15, 19, 20 are OFF; option 18 stays when the screened audit policy has it.
 3. Stamps `PAW-WDAC-Enforced` / `PAW-ENFORCED-v3` / the next date-based version, higher than the screened audit policy (e.g. `2026.10.23.3`).
 4. **Gate:** no bad `FileAttrib`; same GUID; `PolicyID = BasePolicyID`; **Audit Mode is the only option turned off**; UMCI, Boot Audit, and Supplemental ON; block-test app absent.
 5. Compiles, records the `.cip` SHA-256, and deploys live.

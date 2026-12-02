@@ -189,10 +189,12 @@ foreach ($OptOn in @(0, 2, 3, 6, 9, 10, 11, 13, 16, 17)) {
 #    Ensure UNWANTED options (often leaked by Wizard event policies) are OFF:
 #     14 = Enabled:Intelligent Security Graph Authorization
 #     15 = Enabled:Invalidate EAs on Reboot
-#     18 = Disabled:Runtime FilePath Rule Protection (deleting Option 18 keeps Runtime Protection ON!)
+#     18 = Disabled:Runtime FilePath Rule Protection - removed only when the BASE doesn't have it (an event policy can
+#          leak it in); a base that has it (the shared kit, on purpose) keeps it
 #     19 = Enabled:Dynamic Code Security
 #     20 = Enabled:Revoked Expired As Unsigned
-foreach ($OptOff in @(14, 15, 18, 19, 20)) {
+$Keep18 = @($BaseDoc.SiPolicy.Rules.Rule.Option) -contains 'Disabled:Runtime FilePath Rule Protection'
+foreach ($OptOff in @(@(14, 15, 18, 19, 20) | Where-Object { -not ($_ -eq 18 -and $Keep18) })) {
     Set-RuleOption -FilePath $MergedXml -Option $OptOff -Delete -ErrorAction Stop
 }
 

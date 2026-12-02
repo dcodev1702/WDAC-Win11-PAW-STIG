@@ -10,7 +10,8 @@
     1. Uses the newest C:\WDAC\Source\Base-Enforce*.xml (a Wizard save such as Base-Enforce_v10.0.0.0.xml, or the
        timestamped copy from script 5) and copies it over Base-Enforce.xml. The Base-Enforce.xml it replaces is kept first
        as C:\WDAC\Compiled\PAW-WDAC-Enforced_v<its version>.xml (unless that file exists).
-    2. Turns options 0, 2, 6, 9, 10, 11, 13, 16, 17 ON and options 3 (Audit Mode), 14, 15, 18, 19, 20 OFF.
+    2. Turns options 0, 2, 6, 9, 10, 11, 13, 16, 17 ON and options 3 (Audit Mode), 14, 15, 19, 20 OFF. Option 18
+       (Disabled:Runtime FilePath Rule Protection) is kept when the screened audit policy has it, removed otherwise.
     3. Stamps PolicyName PAW-WDAC-Enforced, PolicyId label PAW-ENFORCED-v3 and the next date-based version (YYYY.MM.DD.N,
        from WDAC-Version.ps1), higher than every known version. The PolicyID GUID is never reset.
     4. Gate, against the screened C:\WDAC\Source\Base-Audit-Merged.xml: no uncompilable FileAttrib rule; PolicyID equal to
@@ -119,12 +120,14 @@ $AuditOptions = @($AuditDoc.SiPolicy.Rules.Rule.Option)
 # 1. Guarantee Enforce Mode options (Audit Mode OFF, Boot Audit ON, Supplemental ON, UMCI ON, Script Enforcement Disabled)
 #    ON:  0 UMCI, 2 WHQL, 6 Unsigned System Integrity Policy, 9 Advanced Boot Options Menu, 10 Boot Audit On Failure,
 #         11 Disabled:Script Enforcement, 13 Managed Installer, 16 Update Policy No Reboot, 17 Allow Supplemental Policies
-#    OFF: 3 Audit Mode, 14 ISG, 15 Invalidate EAs on Reboot, 18 Disabled:Runtime FilePath Rule Protection,
-#         19 Dynamic Code Security, 20 Revoked Expired As Unsigned
+#    OFF: 3 Audit Mode, 14 ISG, 15 Invalidate EAs on Reboot, 19 Dynamic Code Security, 20 Revoked Expired As Unsigned;
+#         18 Disabled:Runtime FilePath Rule Protection only when the screened audit policy doesn't have it (the gate below
+#         requires every screened option except Audit Mode to stay)
 foreach ($OptOn in @(0, 2, 6, 9, 10, 11, 13, 16, 17)) {
     Set-RuleOption -FilePath $EnforceXml -Option $OptOn -ErrorAction Stop
 }
-foreach ($OptOff in @(3, 14, 15, 18, 19, 20)) {
+$Keep18 = $AuditOptions -contains 'Disabled:Runtime FilePath Rule Protection'
+foreach ($OptOff in @(@(3, 14, 15, 18, 19, 20) | Where-Object { -not ($_ -eq 18 -and $Keep18) })) {
     # Option 3 = Enabled:Audit Mode -> Deleting Option 3 guarantees ENFORCE MODE!
     Set-RuleOption -FilePath $EnforceXml -Option $OptOff -Delete -ErrorAction Stop
 }
@@ -197,7 +200,7 @@ $Check | Format-List
 #    UpdateNoRebootEnabled and OptionsAdded are shown for information only)
 if (-not $Check.OnlyAuditModeTurnedOff) {
     Write-Host "Audit Mode must be the only option turned off, but these screened options are missing from Base-Enforce.xml: $($OtherOptionsTurnedOff -join ', ')" -ForegroundColor Red
-    Write-Host 'Switch them back ON in the Wizard. If they are options this guide requires OFF (ISG, Invalidate EAs, Runtime FilePath Rule Protection, Dynamic Code Security, Revoked Expired As Unsigned), re-run script 4 to clean the audit policy and re-screen.' -ForegroundColor Red
+    Write-Host 'Switch them back ON in the Wizard. If they are options this guide requires OFF (ISG, Invalidate EAs, Dynamic Code Security, Revoked Expired As Unsigned), re-run script 4 to clean the audit policy and re-screen.' -ForegroundColor Red
 }
 if (-not ($Check.SameGuidAsAudit -and $Check.MultiPolicyFormatValid -and $Check.AuditModeRemoved -and $Check.OnlyAuditModeTurnedOff -and $Check.UMCI_Enabled -and $Check.BootAuditEnabled -and $Check.AllowSupplemental -and -not $Check.ExcludedAppInPolicy)) {
     throw 'STOP: Pre-deployment verification failed! Review the False property above before applying.'
