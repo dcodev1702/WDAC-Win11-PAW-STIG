@@ -328,7 +328,8 @@ function Invoke-WdacRuleWorker([string]$WorkerPath, [string]$WorkDir, [string]$B
     $Req = [ordered]@{
         Level = $Level; Fallback = @($Fallback); BaseXml = $BaseXml
         EventsXml = (Join-Path $WorkDir 'events-rules.xml'); MergedXml = (Join-Path $WorkDir 'merged.xml'); ResultJson = (Join-Path $WorkDir 'worker-result.json')
-        Files = @($Items | ForEach-Object { [ordered]@{ Key = $_.Key; Path = $_.File } })
+        # Kernel = the events saw the file in the kernel scenario: the worker builds a driver's rules on its own (see the worker)
+        Files = @($Items | ForEach-Object { [ordered]@{ Key = $_.Key; Path = $_.File; Kernel = (@($_.Scenarios) -contains 'Kernel') } })
     }
     $ReqFile = Join-Path $WorkDir 'worker-request.json'
     # UTF-8 WITH a BOM: Windows PowerShell 5.1 reads a BOM-less file as ANSI and would mangle non-ASCII paths

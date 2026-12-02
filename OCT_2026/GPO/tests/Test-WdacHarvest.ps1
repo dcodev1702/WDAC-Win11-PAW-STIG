@@ -72,7 +72,7 @@
                not enforce elevation and reports a log it cannot read as WARN); ConfigCI module; powershell.exe
                (the rule worker runs in Windows PowerShell 5.1); Git for Windows or PowerShell 7 installed (real
                third-party files to build rules from); %windir%\schemas\CodeIntegrity\cipolicy.xsd.
-    Results:   47 checks, 0 FAIL in Windows PowerShell 5.1 and in PowerShell 7 (2026-12-01).
+    Results:   48 checks, 0 FAIL in Windows PowerShell 5.1 and in PowerShell 7 (2026-12-01).
     Repo:      https://github.com/dcodev1702/STIG-WDAC-WIN11-25H2 (OCT_2026/GPO/tests)
     ASCII-only source.
 
@@ -281,6 +281,14 @@ try {
         Assert-That ($Text -notmatch '(?i)\\Users\\jdoe' -and $Text -notmatch ('(?i)' + [regex]::Escape("\Users\$env:USERNAME"))) 'Harvest: no user name in the policy' 'C:\Users\<name> appears nowhere (rule text uses %USERPROFILE%)'
         $SB = Get-ScenarioCounts $AuditXml; $SM = Get-ScenarioCounts $Merged
         Assert-That ($SM['12'] -gt $SB['12'] -and $SM['131'] -gt $SB['131']) 'Harvest: rules in both scenarios' "user (12) $($SB['12']) -> $($SM['12']), kernel (131) $($SB['131']) -> $($SM['131'])"
+        # The driver on disk (null.sys, audited in the kernel scenario) must get a rule the KERNEL scenario (131) allows: a
+        # FileAttrib for null.sys referenced by a signer that scenario 131 allows (the rule worker once put it in 12 only)
+        $MD = New-Object System.Xml.XmlDocument; $MD.Load($Merged)
+        $MN = New-Object System.Xml.XmlNamespaceManager $MD.NameTable; $MN.AddNamespace('s', 'urn:schemas-microsoft-com:sipolicy')
+        $NullAttr = @($MD.SelectNodes("//s:FileRules/s:FileAttrib[@FileName='null.sys']", $MN) | ForEach-Object { $_.ID })
+        $K131 = @($MD.SelectNodes("//s:SigningScenario[@Value='131']//s:AllowedSigner", $MN) | ForEach-Object { $_.SignerId })
+        $KHit = @($MD.SelectNodes('//s:Signers/s:Signer', $MN) | Where-Object { $K131 -contains $_.ID -and @($_.SelectNodes('s:FileAttribRef', $MN) | Where-Object { $NullAttr -contains $_.RuleID }).Count })
+        Assert-That ($KHit.Count -gt 0) 'Harvest: driver rule in the kernel scenario' "null.sys FileAttrib $($NullAttr -join ', '); kernel-scenario signers referencing it: $($KHit.Count)"
         Assert-That ($Rec1.Outputs.AuditMergedSha256 -eq (Get-FileHash -LiteralPath $Merged -Algorithm SHA256).Hash -and (Test-Path -LiteralPath (Join-Path $HRoot 'latest.json'))) 'Harvest: record' "harvest.json + latest.json; AuditMergedSha256 matches the file"
         $Md = [IO.File]::ReadAllText($Rec1.Outputs.EvidenceMd)
         Assert-That ($Md -notmatch '(?i)\\Users\\jdoe' -and $Md -match 'Denied' -and $Md -match 'Excluded') 'Harvest: evidence' "$($Rec1.Outputs.EvidenceMd) - no user name, denied and excluded files listed"
