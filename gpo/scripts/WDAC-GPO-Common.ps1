@@ -92,6 +92,7 @@
 . "$PSScriptRoot\WDAC-Version.ps1"
 # Yellow Y/N confirmation before App Control changes (-NoConfirm for automation) - same file as in C:\WDAC\config\scripts
 . "$PSScriptRoot\WDAC-Confirm.ps1"
+. "$PSScriptRoot\WDAC-Policy.ps1"
 
 # Loads a Windows module in either edition (ConfigCI goes through the compatibility session in PowerShell 7)
 function Import-WdacModule([string]$Name) {
@@ -358,70 +359,6 @@ function Get-WdacPackageXml($Manifest) {
     return @{ Path = ''; Why = "neither the package XML ($($Manifest.PolicyXml)) nor its source ($($Manifest.SourceXml)) is on this device with the SHA-256 recorded in the manifest" }
 }
 
-# Option names of a policy (Rules/Rule/Option), sorted and unique
-function Get-WdacPolicyOptions([string]$XmlPath) {
-    $D = New-Object System.Xml.XmlDocument; $D.Load($XmlPath)
-    # 'return ,' hands back ONE array, also with 0 or 1 option: callers assign it directly (no @() around the call)
-    return , @(@($D.SiPolicy.Rules.Rule | ForEach-Object { "$($_.Option)" } | Where-Object { $_ }) | Sort-Object -Unique)
-}
-
-# Content signatures of every rule in a policy, WITHOUT rule IDs or friendly names: Merge-CIPolicy renames every ID (base rules
-# included), so rules are compared by what they allow or deny and in which signing scenario. One string per file rule, signer and
-# scenario membership. Used to prove that no rule was lost (a superset) or that two policies hold the same rules.
-function Get-WdacRuleSignatures([string]$XmlPath) {
-    $D = New-Object System.Xml.XmlDocument; $D.Load($XmlPath)
-    # Policy XML has a default namespace: XPath needs a prefix ('s') bound to it, or no node matches
-    $Ns = New-Object System.Xml.XmlNamespaceManager $D.NameTable; $Ns.AddNamespace('s', 'urn:schemas-microsoft-com:sipolicy')
-    $Set = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
-    # File rules (Allow, Deny, FileAttrib, ...) by ID -> element name + sorted attributes, without ID and FriendlyName
-    $Rule = @{}
-    foreach ($R in @($D.SelectNodes('/s:SiPolicy/s:FileRules/*', $Ns))) {
-        $Attrs = @(foreach ($A in $R.Attributes) { if ($A.Name -notin 'ID', 'FriendlyName' -and $A.Name -notlike 'xmlns*') { "$($A.Name)=$($A.Value)" } }) | Sort-Object
-        $Rule[$R.GetAttribute('ID')] = "$($R.LocalName)[$($Attrs -join ';')]"
-    }
-    # EKU ID -> value, so a signer's CertEKU compares by value
-    $Eku = @{}
-    foreach ($E in @($D.SelectNodes('/s:SiPolicy/s:EKUs/s:EKU', $Ns))) { $Eku[$E.GetAttribute('ID')] = $E.GetAttribute('Value') }
-    # Signer ID -> name + sorted children (CertRoot, CertPublisher, ...; EKUs and FileAttribRefs resolved to their content)
-    $Signer = @{}
-    foreach ($S in @($D.SelectNodes('/s:SiPolicy/s:Signers/s:Signer', $Ns))) {
-        $Parts = New-Object System.Collections.Generic.List[string]
-        $Parts.Add("Name=$($S.GetAttribute('Name'))")
-        foreach ($C in @($S.ChildNodes | Where-Object { $_.NodeType -eq 'Element' })) {
-            switch ($C.LocalName) {
-                'CertEKU' { $Parts.Add("EKU=$($Eku[$C.GetAttribute('ID')])") }
-                'FileAttribRef' { $Parts.Add("Attrib=$($Rule[$C.GetAttribute('RuleID')])") }
-                default { $Parts.Add("$($C.LocalName)=$($C.GetAttribute('Type'))/$($C.GetAttribute('Value'))") }
-            }
-        }
-        $Signer[$S.GetAttribute('ID')] = "Signer[$((@($Parts) | Sort-Object) -join ';')]"
-    }
-    foreach ($Id in $Rule.Keys) { [void]$Set.Add("Rule $($Rule[$Id])") }
-    foreach ($Id in $Signer.Keys) { [void]$Set.Add("Signer $($Signer[$Id])") }
-    # Scenario membership per scenario value (131 kernel, 12 user): allowed signers with their deny exceptions, denied
-    # signers and file rule references; then the CI signers and the update policy signers
-    foreach ($Sc in @($D.SelectNodes('/s:SiPolicy/s:SigningScenarios/s:SigningScenario', $Ns))) {
-        $V = $Sc.GetAttribute('Value')
-        foreach ($A in @($Sc.SelectNodes('s:ProductSigners/s:AllowedSigners/s:AllowedSigner', $Ns))) {
-            $Except = @(foreach ($X in @($A.SelectNodes('s:ExceptDenyRule', $Ns))) { $Rule[$X.GetAttribute('DenyRuleID')] }) | Sort-Object
-            [void]$Set.Add("Scenario $V allowed $($Signer[$A.GetAttribute('SignerId')]) except [$($Except -join ';')]")
-        }
-        foreach ($X in @($Sc.SelectNodes('s:ProductSigners/s:DeniedSigners/s:DeniedSigner', $Ns))) { [void]$Set.Add("Scenario $V denied $($Signer[$X.GetAttribute('SignerId')])") }
-        foreach ($F in @($Sc.SelectNodes('s:ProductSigners/s:FileRulesRef/s:FileRuleRef', $Ns))) { [void]$Set.Add("Scenario $V rule $($Rule[$F.GetAttribute('RuleID')])") }
-    }
-    foreach ($C in @($D.SelectNodes('/s:SiPolicy/s:CiSigners/s:CiSigner', $Ns))) { [void]$Set.Add("CiSigner $($Signer[$C.GetAttribute('SignerId')])") }
-    foreach ($U in @($D.SelectNodes('/s:SiPolicy/s:UpdatePolicySigners/s:UpdatePolicySigner', $Ns))) { [void]$Set.Add("UpdatePolicySigner $($Signer[$U.GetAttribute('SignerId')])") }
-    # 'return ,' keeps the HashSet as one object (callers use .Contains); without it PowerShell would enumerate it
-    return , $Set
-}
-
-# Rule signatures in $Reference that $Difference lacks (Get-WdacRuleSignatures). Empty = nothing of $Reference was lost.
-# Returns ONE array ('return ,'): assign it directly and read .Count.
-function Get-WdacMissingRules([string]$Reference, [string]$Difference) {
-    $Want = Get-WdacRuleSignatures $Reference; $Have = Get-WdacRuleSignatures $Difference
-    return , @($Want | Where-Object { -not $Have.Contains($_) })
-}
-
 # The newest harvest record (5_1_GPO_harvest_audit_events.ps1): Harvest\latest.json, or $null (also when it cannot be read)
 function Get-WdacLatestHarvest($Cfg) {
     $File = Join-Path $Cfg.HarvestRoot 'latest.json'
@@ -553,7 +490,7 @@ $WdacFilePathFolderCheck = {
 
 # Option 18. Absent (the default): runtime FilePath rule protection is ON and Windows ignores a FilePath rule on a folder standard
 # users can write to. Present: protection is OFF and every FilePath rule is honored - also on a user-writable folder, where anyone
-# who can write a file can then run it. The policy keeps whatever its base carries; these checks only report what it means.
+# who can write a file can then run it. New packages enable option 18; the checks also explain older policies without it.
 $WdacOption18 = 'Disabled:Runtime FilePath Rule Protection'
 # True when the option names (Get-WdacPolicyOptions) include option 18, i.e. runtime FilePath rule protection is OFF
 function Test-WdacFilePathProtectionOff($Options) { return (@($Options) -contains $WdacOption18) }
@@ -601,10 +538,6 @@ function Write-WdacStigStatus([string]$Computer, [int]$Kmci, [int]$Umci) {
 }
 
 # PASS / WARN / FAIL result tables
-# A new, empty results list. 'return ,' returns the empty List itself; without the comma it would enumerate to nothing.
-function New-WdacResults { return , (New-Object System.Collections.Generic.List[object]) }
-# Adds one row: Status (OK / WARN / FAIL), Check, Detail
-function Add-WdacResult($List, [string]$Status, [string]$Check, [string]$Detail) { $List.Add([pscustomobject]@{ Status = $Status; Check = $Check; Detail = $Detail }) }
 # Prints the table, writes <LogDir>\<ScriptName>-<Stamp>.csv and a coloured PASSED / FAILED line; returns the number of FAIL rows
 function Write-WdacResults($List, $Cfg, [string]$Title) {
     $Csv = Join-Path $Cfg.LogDir "$($Cfg.ScriptName)-$($Cfg.Stamp).csv"

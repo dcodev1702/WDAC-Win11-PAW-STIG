@@ -1,13 +1,43 @@
 # App Control for Business (WDAC) — Standalone Deployment: One PAW, No GPO
 
 > [!TIP]
-> **One of two deployment paths in this repo.** This guide configures **one device** directly with scripts and the App Control Policy Wizard. To roll the policy out to an OU of PAWs with Group Policy, use the **[GPO deployment](../gpo/README.md)** instead. Not sure which? See the [repo README](../README.md#choose-your-deployment).
+> **One of two deployment paths in this repo.** This guide configures **one device** directly with PowerShell. To roll the policy out to an OU of PAWs with Group Policy, use the **[GPO deployment](../gpo/README.md)** instead. Not sure which? See the [repo README](../README.md#choose-your-deployment).
 
 > [!NOTE]
-> This guide takes a Windows 11 Privileged Access Workstation (PAW) from **"no custom App Control policy"** to an **enforced, multiple-policy-format base policy** that allows every application the PAW needs and blocks everything else. It closes DISA PAW STIG **V-243450** and **V-243451** (`Win32_DeviceGuard` = **`2 / 2`**). Run it end to end with the **App Control Policy Wizard** (three GUI steps) and the **scripts** in `scripts\` (PowerShell 7 or Windows PowerShell 5.1). No agent, GPO, or code-signing PKI is required.
+> This guide takes a Windows 11 Privileged Access Workstation (PAW) from no custom App Control policy to an enforced, multiple-policy-format base policy. It closes DISA PAW STIG **V-243450** and **V-243451** (`Win32_DeviceGuard` = **`2 / 2`**). Use the shared policy kit and [Wizard-free run](#wizard-free-standalone-run) in PowerShell 7 or Windows PowerShell 5.1. No agent, Wizard, GPO, or code-signing PKI is required.
 
 > [!IMPORTANT]
 > **Managed Installer (Option 13) is ON in this guide.** Software deployed by **MECM** (Microsoft Configuration Manager) or **Intune** is trusted automatically once that tool is set up as a *managed installer*. The option has **no effect until the managed installer is configured** on the device. See **[2. Managed Installer (MECM / Intune)](#2-managed-installer-mecm--intune)**.
+
+## Wizard-free standalone run
+
+Use an elevated console on the PAW. Keep `C:\WDAC` and the scripts writable only by trusted administrators. Run the scripts from a full checkout, or copy `standalone\scripts` and put these three shared files from `gpo\scripts` next to them: [`WDAC-Policy.ps1`](../gpo/scripts/WDAC-Policy.ps1), [`WDAC-Harvest.ps1`](../gpo/scripts/WDAC-Harvest.ps1), and [`WDAC-Harvest-Worker.ps1`](../gpo/scripts/WDAC-Harvest-Worker.ps1). No OU, RSAT, AD, or SYSVOL is needed. The worker uses Windows PowerShell 5.1 and ConfigCI even when you start the harvester from PowerShell 7.
+
+> [!WARNING]
+> **Option 18 is on by default in Audit and Enforce.** Its name is `Disabled:Runtime FilePath Rule Protection`: enabling it turns **off** the runtime ACL check for FilePath rules. Before deploying, verify that allowed files and folders (including subfolders covered by wildcards) cannot be modified by standard users. If a location must stay user-writable, replace the path allow rule with a suitable publisher or hash rule.
+
+1. Run `.\0_pre-flight.ps1`, then [verify and copy the policy kit](../policy/README.md) to `C:\WDAC\Source`. Run `.\0_1_validate_base_policy.ps1` and `.\1_compile_and_deploy.ps1`. If an Audit baseline or merged standalone version with option 18 is already active and its exact `.xml`/`.cip` archive pair is present in `C:\WDAC\Compiled`, use that version instead.
+2. **Reboot**, then exercise the required applications as users actually launch them. Include startup components, services, updaters and drivers. Audit events tell you what ran, **not** what to trust.
+3. Preview, then review and stage:
+
+   ```powershell
+   $Block = '(?i)(^|\\)wsl\.exe$' # example; set for software you intend to keep blocked
+   .\3_2_harvest_audit_policy.ps1 -ExcludedAppPattern $Block -ReportOnly
+   .\3_2_harvest_audit_policy.ps1 -ExcludedAppPattern $Block
+   ```
+
+4. On **RULES BUILT**, run `.\3_2_harvest_audit_policy.ps1 -Mode DeployAudit` to apply the reviewed `Base-Audit-Merged.xml` as the next Audit version. Reboot, test, then harvest again. On **GAPS**, review the evidence and resolve the remaining events before enforcing. Never approve a rule for a file you cannot identify.
+5. On **CLEAN**, the harvester stages `Base-Enforce.xml` from the exact screened Audit policy, changing only Audit Mode among the options. Run `.\3_2_harvest_audit_policy.ps1 -Mode Enforce` when ready to deploy. It verifies the recorded candidate hash and screens the current Audit window again. Both deployment modes require a harvest from the current boot; if you rebooted since harvesting, repeat the application tests and harvest again before deploying. Then run [the STIG and layout checks](#10-phase-6--verify-step-8).
+
+**Rule selection:** the worker tries **FilePublisher** first for an unchanged signed binary with usable file/version metadata. This is publisher-based but narrower than trusting everything the publisher signs. It falls back to **Hash**. For a changed or missing file it uses valid **Authenticode hashes from the event**, not the replacement on disk. Use `-AllowPublisherFallback` only if you intend to consider broader **Publisher** trust; review the actual generated rules and signers before approving. This switch cannot be combined with `-NoConfirm`. No unsigned filename-only or automatic folder-wide rules are generated. Kernel and user scenarios, existing deny rules, settings, and options (including option 18) stay intact.
+
+**What qualifies as CLEAN:** the active policy must match its archived XML and binary. The harvester matches 3076 events to the policy GUID, label, and binary hash, and joins 3089 signature details by Activity ID. Missing activation, an unreadable or truncated CodeIntegrity log, an unresolved event, or a stale boot/version prevents enforcement. AppLocker 8028/8039 events for the policy are reported as gaps, not converted to PE rules. Use `-ExcludedAppPattern` only for intentional blocks. `-ReportOnly` never stages candidate XML or updates the deployment record.
+
+Review the CSV, Markdown, and `harvest.json` under `C:\WDAC\Harvest\<run>\`. `latest.json` identifies the latest non-preview result and hashes; deploy only with `3_2_harvest_audit_policy.ps1` so the gates are applied. The legacy Wizard conversion, merge, screening and enforce steps below are **not required** for this path.
+
+**Upgrading an old standalone Audit policy:** If the active revision lacks option 18, back up `C:\WDAC\Source\Base-Audit.xml` and replace that working file with a copy of the exact archived XML for the active revision. This keeps the current rules. Verify the FilePath rule folders are admin-only, then run `1_compile_and_deploy.ps1` to enable option 18 in the next Audit revision. Reboot and screen again before enforcing.
+
+To exercise the harvester in scratch folders with native ConfigCI and simulated activation/events, run [`.\tests\Test-WdacStandaloneHarvest.ps1`](tests/Test-WdacStandaloneHarvest.ps1) from `standalone\` in Windows PowerShell 5.1 or PowerShell 7. It needs Git for a signed test executable and deploys nothing.
 
 ---
 
@@ -55,32 +85,34 @@ The Vulnerability ID and STIG ID stay the same across STIG releases; the Rule ID
 |---|---|
 | Target | `PAW01` — Windows 11 Enterprise (Hyper-V VM); host `HV-HOST01` |
 | Account | `admin@example.local` (or local admin `.\admin` before domain join) |
-| Tools | App Control Policy Wizard + PowerShell 7 (`pwsh`) **or** Windows PowerShell 5.1 + `CiTool.exe`. Supported: Windows 11 Enterprise **24H2 or later** (tested on 25H2); `CiTool.exe` exists since 22H2, but 22H2 / 23H2 are untested. |
+| Tools | PowerShell 7 (`pwsh`) or Windows PowerShell 5.1, ConfigCI and `CiTool.exe`. The Wizard is only for the legacy walkthrough. Supported: Windows 11 Enterprise **24H2 or later** (tested on 25H2); `CiTool.exe` exists since 22H2, but 22H2 / 23H2 are untested. |
 | Policy architecture | **Multiple Policy Format** (`{PolicyID}.cip` in `C:\Windows\System32\CodeIntegrity\CiPolicies\Active\`), **Allow Supplemental Policies** on |
 | Deployment | Unsigned policy, live updates with `CiTool.exe --update-policy` (no reboot needed to apply) |
 | Software distribution | **MECM** and/or **Intune** as managed installer (Option 13) |
-| Approved apps | Everything the PAW needs. The guide is application-agnostic: the audit log tells the Wizard what to allow. |
+| Approved apps | Everything the PAW needs. Review the harvester's audit evidence against your approved software. |
 | Block-test app *(optional)* | One installed app you deliberately leave out and never launch during the audit (the lab used Firefox). It must be blocked once enforced. |
-| Working folders | `C:\WDAC\{Source,Compiled,Events,Logs}` on the PAW; scripts in `C:\WDAC-Scripts\` |
+| Working folders | `C:\WDAC\{Source,Compiled,Events,Logs,Harvest}` on the PAW; scripts in the checkout or `C:\WDAC-Scripts\` |
 | Reference repo | [dcodev1702/WDAC-Win11-PAW-STIG](https://github.com/dcodev1702/WDAC-Win11-PAW-STIG/blob/main/README.md) |
 
 ### 1.3 How the Workflow Fits Together
+
+In the [Wizard-free flow](#wizard-free-standalone-run), deploy the Audit baseline, reboot and test, then harvest. Deploy the next Audit revision if needed and repeat. When screening is CLEAN, stage and deploy Enforce, then verify the active policy.
+
+The diagram below illustrates the **legacy manual workflow** documented in sections 4–9.
 
 ![WDAC reference policy workflow on one PAW: phases 1 and 2 prepare the device and deploy an audit-mode baseline (v1); phases 3 and 4 run every needed app, turn the 3076 events into sanitized allow rules, merge them (v2) and screen until no new events appear; phases 5 and 6 turn Audit Mode off, deploy the enforced policy (v3, or prepare it only for the GPO guide) and verify V-243450 and V-243451; all stages share one policy GUID with a rising date-based version applied live by CiTool, and later application rounds merge into Base-Enforce.xml](images/WDAC-Config-Workflow.png)
 
 <sub>Source: [`images/WDAC-Config-Workflow.svg`](images/WDAC-Config-Workflow.svg) · 1600 × 1778. The PNG is rendered from the SVG at 2x: edit the SVG, then re-render the PNG, and keep both.</sub>
 
-Each audit stage repeats Steps 4 – 5 until the screening is clean. Every script stops with a `STOP:` message on any failure, so a bad file never reaches `CiTool.exe`.
-
 ### 1.4 The Golden Rules
 
-1. **Deploy the baseline audit policy *before* capturing events.** The Wizard only writes XML. Windows logs no Event `3076` until a compiled `.cip` is loaded.
+1. **Deploy the baseline Audit policy before capturing events.** Saving the XML alone does not activate the policy or produce Event 3076 for it.
 2. **One `PolicyID` GUID for every revision.** Never use `-ResetPolicyID`. Each stage keeps the GUID and raises `VersionEx`, so Windows replaces the policy in place instead of stacking a second one.
-3. **Merge only — never deploy `Events-Allow.xml` on its own.** Two active base policies *intersect* (a file must pass both). Merge `Base-Audit.xml` (first) + `Events-Allow.xml` (second) into one base policy. In a later round, merge into the current reference `Base-Enforce.xml` instead (`-BaseXml`, §11 Option D), so earlier rules are kept.
-4. **Watch `Merge-CIPolicy` option unioning.** The merge keeps the first file's ID, name, and version but **unions the `<Option>` tags** of both files. Script 4 removes any option that leaks in.
-5. **Time-box the events.** Old `3076` events stay in the log forever. Export only `3076` (audit block) and `3089` (signature details, needed for Publisher rules) since the audit window started.
-6. **One deliberate reboot per test round.** Deployments apply live (`Option 16` + `CiTool.exe`). The reboots in Steps 3, 5, and 8 exist so services, startup items, and updaters load fresh under the policy.
-7. **Sanitize event-derived rules before merging.** The Wizard can emit rules the compiler rejects (for example `invalid file rule with ID "ID_FILEATTRIB_…"`). Step 4.3 repairs or removes them, and Steps 5 and 7 re-check. It also removes unsigned *file-name* rules, which would match in any folder.
+3. **Keep the rules already in use.** The harvester merges into the exact active Audit XML. In the legacy workflow, merge the approved event rules into the appropriate base and never deploy `Events-Allow.xml` on its own.
+4. **Preserve policy options across screening.** `Merge-CIPolicy` can union options; the harvester restores the base options and retains option 18. Verify FilePath allow-rule ACLs before deploying.
+5. **Time-box the events.** The harvester reads `3076` (would block) and correlated `3089` (signature details) from the current boot window. It refuses to certify a window that the CodeIntegrity log no longer covers.
+6. **Reboot after deploying each Audit revision.** Policies apply live, but some startup services, drivers, and updaters need a reboot to run under the new revision. Then exercise the required applications.
+7. **Review rules before approving them.** Audited execution does not authorize an app. If you use the legacy Wizard flow, run Step 4.3 to sanitize its event-derived rules before merging.
 
 ### 1.5 Version and ID Progression
 
@@ -88,8 +120,8 @@ Each audit stage repeats Steps 4 – 5 until the screening is clean. Every scrip
 |---|---|---|---|---|---|:---:|
 | Pre-flight | — | *(Microsoft platform policies only)* | — | — | — | `0 / 0` *or* `2 / 1` |
 | Baseline audit | `Base-Audit.xml` | `PAW-WDAC-Audit-Baseline` | `PAW-AUDIT-BASE-v1` | `2026.10.23.1` | Audit | `1 / 1` *or* `2 / 1` |
-| Merged audit | `Base-Audit-Merged.xml` | `PAW-WDAC-Audit-Merged` | `PAW-AUDIT-MERGED-v2` | `2026.10.23.2` | Audit | `1 / 1` *or* `2 / 1` |
-| **Enforced** | `Base-Enforce.xml` | `PAW-WDAC-Enforced` | `PAW-ENFORCED-v3` | `2026.10.23.3` | **Enforce** | **`2 / 2`** |
+| Merged audit | `Base-Audit-Merged.xml` | `PAW-WDAC-Audit-Merged` | `PAW-AUDIT-MERGED-<version>` (`PAW-AUDIT-MERGED-v2` in the legacy flow) | `2026.10.23.2` | Audit | `1 / 1` *or* `2 / 1` |
+| **Enforced** | `Base-Enforce.xml` | `PAW-WDAC-Enforced` | `PAW-ENFORCED-<version>` (`PAW-ENFORCED-v3` in the legacy flow) | `2026.10.23.3` | **Enforce** | **`2 / 2`** |
 | *Fix-forward (optional)* | `Base-Audit-Merged.xml` | `PAW-WDAC-Audit-Merged` | `PAW-AUDIT-MERGED-v2` | next version (§11 Option A) | Audit | `1 / 1` *or* `2 / 1` |
 | *Later round (optional)* | `Base-Audit-Merged.xml` (merged into `Base-Enforce.xml`) | `PAW-WDAC-Audit-Merged` | `PAW-AUDIT-MERGED-v2` | next version (§11 Option D) | Audit | `1 / 1` *or* `2 / 1` |
 | *Prepared for GPO (optional)* | `Base-Enforce.xml` (`6_enforce_policy.ps1 -PrepareOnly`) | `PAW-WDAC-Enforced` | `PAW-ENFORCED-v3` | next version | **not deployed**; the GPO guide can build an Enforce package from it (`1_GPO_build_packages.ps1 -Mode Enforce -EnforceXml`), but its own flow screens with `5_1` instead (GPO README §9) | unchanged |
@@ -103,7 +135,7 @@ Each audit stage repeats Steps 4 – 5 until the screening is clean. Every scrip
 
 ### 1.6 Policy Rule Options — What Changes Between Audit and Enforce
 
-Going from audit to enforced turns **one** option off — **`Enabled:Audit Mode`** — and changes nothing else.
+The harvester carries the screened rules and options into Enforce, removing only **`Enabled:Audit Mode`**. The deployed revision also gets a new version, name and label; its policy GUID does not change.
 
 **Options that stay ENABLED (audit → enforced)**
 
@@ -118,6 +150,7 @@ Going from audit to enforced turns **one** option off — **`Enabled:Audit Mode`
 | **`Enabled:Managed Installer`** | **13** | **Managed Installer** | **Trusts files installed by MECM / Intune** — see [section 2](#2-managed-installer-mecm--intune) |
 | `Enabled:Update Policy No Reboot` | 16 | Update Policy without Rebooting | Live updates with `CiTool.exe` |
 | `Enabled:Allow Supplemental Policies` | 17 | Allow Supplemental Policies | Keeps the multiple-policy model working |
+| `Disabled:Runtime FilePath Rule Protection` | 18 | Disable Runtime FilePath Rule Protection | ON by default in Audit and Enforce. Verify FilePath allow-rule locations are writable only by trusted administrators. |
 | *Template extras* — e.g. `Enabled:Inherit Default Policy` (5, reserved) | | *(from the Allow Microsoft template)* | Anything already enabled in the screened audit policy also stays |
 
 **The one option turned OFF**
@@ -132,12 +165,11 @@ Going from audit to enforced turns **one** option off — **`Enabled:Audit Mode`
 |---|:---:|---|
 | `Enabled:Intelligent Security Graph Authorization` | 14 | The PAW does not rely on cloud reputation |
 | `Enabled:Invalidate EAs on Reboot` | 15 | Only applies to ISG extended attributes |
-| `Disabled:Runtime FilePath Rule Protection` | 18 | Keep it **absent** in this guide: runtime protection then stays ON, so FilePath rules only work on admin-writable folders. *(The GPO guide's shared kit keeps option 18 ON by decision; there every FilePath rule folder must be admin-only in the image — GPO README §3.2.)* |
 | `Enabled:Dynamic Code Security` | 19 | No audit mode — would enforce immediately on .NET dynamic code |
 | `Enabled:Revoked Expired As Unsigned` | 20 | Kept off per the STIG guide |
 
 > [!TIP]
-> You never have to edit options by hand. `0_1_validate_base_policy.ps1` (Step 1.1) checks and fixes the Wizard output. Script 4 re-asserts the ON list and strips the OFF list after the merge. Script 6 refuses to compile if anything other than Audit Mode was switched off, and prints the exact list of options that stay enabled.
+> `0_1_validate_base_policy.ps1` enables missing baseline options, including option 18. The harvester requires option 18 in the active Audit revision and preserves all other screened options when it removes Audit Mode.
 
 ---
 
@@ -209,7 +241,7 @@ fsutil.exe file queryEA 'C:\Program Files\<App>\<app>.exe'    # look for $KERNEL
 ### 3.2 Prerequisites Checklist
 
 - ✅ Windows 11 Enterprise 24H2 or later (tested on 25H2) with `CiTool.exe`; no legacy `SiPolicy.p7b`.
-- ✅ **App Control Policy Wizard** installed (2.8+).
+- ✅ **App Control Policy Wizard** installed (2.8+) only if following the legacy manual route.
 - ✅ An **elevated** PowerShell 7 or Windows PowerShell 5.1 session.
 - ✅ Scripts copied to the PAW: `scripts\` → `C:\WDAC-Scripts\` (they run in PowerShell 7 or Windows PowerShell 5.1).
 - ✅ Every approved app **installed and first-run setup completed** (for example, a WSL distro's first-launch user creation).
@@ -235,6 +267,8 @@ Full list: [Appendix A](#appendix-a--script-parameter-reference).
 ---
 
 ## 4. Scripts at a Glance — Run Order
+
+> **Using the harvester?** Follow the [Wizard-free run](#wizard-free-standalone-run) instead of the legacy Wizard conversion and enforcement steps in this table and §§7–9.
 
 Run in this order from `C:\WDAC-Scripts\`, in PowerShell 7 or Windows PowerShell 5.1, always **elevated**.
 
@@ -356,7 +390,7 @@ Run every command below **on the PAW**: inside `Enter-PSSession -Session $PAWSes
 
 > [!NOTE]
 > **Or start from the shared policy kit** in [`../policy/`](../policy/), the same base the GPO deployment uses: copy `Base-Audit.xml` and `PolicyGuid.txt` into `C:\WDAC\Source\` and check them against `SHA256SUMS.txt` ([policy/README.md](../policy/README.md)), then skip the Wizard steps below and continue with Step 1.1. The kit already has Audit Mode, UMCI, Managed Installer and both Microsoft block lists. Two things to know:
-> - **Option 18 stays.** The kit has option 18 *Disabled:Runtime FilePath Rule Protection* on purpose (see the [GPO README §3.2](../gpo/README.md#32-one-policy-kit-four-enclaves)). Steps 1.1, 5 and 7 keep it when the policy they start from has it, and Step 1.1 reports it as a `WARN`: with option 18, Windows honors FilePath rules on **any** folder, so every FilePath rule folder must be admin-only in the image. A Wizard-built baseline without option 18 stays without it.
+> - **Option 18 is on by default.** Step 1.1 enables it if missing. The Audit and Enforce revisions keep it, so verify every FilePath allow-rule folder is writable only by trusted administrators (see [GPO README §3.2](../gpo/README.md#32-one-policy-kit-four-enclaves)).
 > - **The kit denies WSL and MSBuild**, like the Wizard's block lists below (`-AllowWSL` in Step 1.1 lifts the WSL deny).
 
 1. Launch the **App Control Policy Wizard** → **Policy Creator** → **Base Policy**.
@@ -379,7 +413,7 @@ Run every command below **on the PAW**: inside `Enter-PSSession -Session $PAWSes
 | Intelligent Security Graph (ISG) | ❌ OFF | No cloud reputation on a PAW |
 | Dynamic Code Security *(Advanced)* | ❌ OFF | No audit mode; enforces immediately |
 | Treat Revoked as Unsigned *(Advanced)* | ❌ OFF | Off per the STIG guide |
-| Disable Runtime FilePath Rule Protection *(Advanced)* | ❌ OFF | Keeps runtime protection **ON** |
+| Disable Runtime FilePath Rule Protection *(Advanced)* | ✅ ON | Disables the runtime ACL check; FilePath allow-rule folders must be admin-only |
 | Invalidate EAs on Reboot *(Advanced)* | ❌ OFF | ISG only |
 | Hypervisor-protected Code Integrity (HVCI) | ❌ OFF | Configured at the OS/VBS level, not in this XML |
 
@@ -404,9 +438,9 @@ Run every command below **on the PAW**: inside `Enter-PSSession -Session $PAWSes
 | Check | Result |
 |---|---|
 | `PolicyType = Base Policy` and `PolicyID = BasePolicyID` (Multiple Policy Format) | `FAIL` → `STOP:` (recreate in the Wizard) |
-| The 10 required options (0, 2, 3, 6, 9, 10, 11, **13**, 16, 17) | Missing → `FIX` (turned ON) |
+| The other required options (0, 2, 3, 6, 9, 10, 11, **13**, 16, 17) | Missing → `FIX` (turned ON) |
 | The 4 forbidden options (14, 15, 19, 20) | Present → `FIX` (turned OFF) |
-| Option 18 *Disabled:Runtime FilePath Rule Protection* | Present → `WARN`, **kept** (every FilePath rule folder must then be admin-only) |
+| Option 18 *Disabled:Runtime FilePath Rule Protection* | Missing → `FIX` (turned ON); `WARN` to check allow-rule folder permissions |
 | Both recommended block lists merged | `WARN` if a scenario has no deny rules |
 | 6 WSL deny rules | `WARN`, or `FIX` (removed) with `-AllowWSL` |
 | `-ExcludedAppPattern` already matches the base policy | `WARN` (scripts 4/6 would stop on a false positive) |
@@ -542,7 +576,7 @@ Findings are tagged `FIXED` / `REMOVED` / `WARN` and saved to `C:\WDAC\Logs\Even
 **Script 4:**
 1. Merges the base, `-BaseXml` (default `Base-Audit.xml`) (**first**) + `Events-Allow.xml` (**second**) → `Base-Audit-Merged.xml`. For a later round, the base is `Base-Enforce.xml` (§11 Option D).
 2. Adds FilePath rules for `-AdditionalFolderRules`, skipping, with a warning, any folder that doesn't exist or that standard users can write to.
-3. Re-asserts the ON options (0, 2, 3, 6, 9, 10, 11, **13**, 16, 17) and strips the OFF options (14, 15, 19, 20); option 18 is stripped only when the base doesn't have it (an event policy can leak it in).
+3. Re-asserts the ON options (0, 2, 3, 6, 9, 10, 11, **13**, 16, 17, **18**) and strips the OFF options (14, 15, 19, 20).
 4. Stamps `PAW-WDAC-Audit-Merged` / `PAW-AUDIT-MERGED-v2` / the next date-based version, higher than everything known (e.g. `2026.10.23.2`), and saves `C:\WDAC\Compiled\PAW-WDAC-Audit-Merged_v<version>.xml` next to the `.cip` archive.
 5. **Gate:** no uncompilable `FileAttrib`, same GUID, Audit Mode / Supplemental / Boot Audit ON, block-test app absent.
 6. Compiles, deploys, writes `C:\WDAC\Events\ScreenStart.txt`, and shows the STIG values and CiTool inventory.
@@ -588,7 +622,7 @@ If a different `Base-Enforce.xml` already exists, script 5 **never overwrites it
 ```
 
 1. Uses the newest `Base-Enforce*.xml` and compares it with the **screened** `Base-Audit-Merged.xml`.
-2. Ensures options 0, 2, 6, 9, 10, 11, **13**, 16, 17 are ON and 3, 14, 15, 19, 20 are OFF; option 18 stays when the screened audit policy has it.
+2. Requires option 18 in the screened Audit policy. Keeps options 0, 2, 6, 9, 10, 11, **13**, 16, 17, **18** ON and turns 3, 14, 15, 19, 20 OFF.
 3. Stamps `PAW-WDAC-Enforced` / `PAW-ENFORCED-v3` / the next date-based version, higher than the screened audit policy (e.g. `2026.10.23.3`).
 4. **Gate:** no bad `FileAttrib`; same GUID; `PolicyID = BasePolicyID`; **Audit Mode is the only option turned off**; UMCI, Boot Audit, and Supplemental ON; block-test app absent.
 5. Compiles, records the `.cip` SHA-256, and deploys live.
@@ -802,7 +836,8 @@ It offers two routes: **Route A** gives the policy a new GUID, and every step is
 | Script 2 shows no Event 3099 | Event not flushed yet | Script 2 retries ~10 s; re-run it |
 | `There is invalid file rule with ID "ID_FILEATTRIB_…"` | Wizard FilePublisher rule for a file with no version info | Step 4.3 (`3_1_validate_winevent_rules.ps1`); re-add as Publisher or Hash |
 | An app breaks after its update (e.g. a CLI with many native modules) | Hash rules no longer match | `-AdditionalFolderRules` for its admin-only folder, or re-capture |
-| FilePath rule has no effect | Folder is user-writable; runtime FilePath protection ignores it | Script 4 now skips it with a warning; use Publisher/Hash rules |
+| FilePath allow rule covers a user-writable location | Option 18 disables the runtime ACL check; the path rule may apply even though standard users can write there | Do not deploy that rule as-is. Restrict write access, or replace it with a Publisher or Hash rule. Legacy script 4 skips new folder rules it detects as user-writable. |
+| The harvester reports that the active Audit revision lacks option 18 | The current revision predates the new default | Follow the [Audit upgrade instructions](#wizard-free-standalone-run); redeploy and screen before enforcing. |
 | MECM/Intune-deployed app blocked | Managed installer not configured, or the app was installed before it was | [Section 2](#2-managed-installer-mecm--intune); check the origin claim with `fsutil file queryEA` |
 | PowerShell in `ConstrainedLanguage` | Script enforcement on | Keep Option 11 (`Disabled:Script Enforcement`) |
 | `Merge-CIPolicy` added `Dynamic Code Security` / ISG | Option unioning from the event policy | Script 4 strips the OFF list automatically |
@@ -820,6 +855,7 @@ It offers two routes: **Route A** gives the policy a new GUID, and every step is
 | `2_audit_policy_activation.ps1` | — |
 | `3_capture_ciaudit_events.ps1` | — |
 | `3_1_validate_winevent_rules.ps1` | `-EventsXml` (`C:\WDAC\Source\Events-Allow.xml`) · `-BaseXml` (`C:\WDAC\Source\Base-Audit.xml`) · `-ReportOnly` · `-AllowPublisherFallback` ⚠️ trusts **every** file from a publisher whose file rules were all invalid — use only deliberately · `-KeepFileNameRules` ⚠️ keeps unsigned file-name rules, which match in any folder |
+| `3_2_harvest_audit_policy.ps1` | `-Mode Harvest\|DeployAudit\|Enforce` (`Harvest`) · `-NoConfirm` · Harvest only: `-ReportOnly`, `-ExcludedAppPattern` (`''`), `-AllowPublisherFallback` (requires interactive approval) |
 | `4_merge_audit_base_and_events_policies.ps1` | `-BaseXml` (`C:\WDAC\Source\Base-Audit.xml`; a later round: `Base-Enforce.xml`) · `-AdditionalFolderRules` (`@()`) · `-ExcludedAppPattern` (`''`) · `-NoConfirm` |
 | `5_audit_merged_events.ps1` | `-AcceptRemaining` · `-Overwrite` |
 | `6_enforce_policy.ps1` | `-ExcludedAppPattern` (`''`) · `-NoConfirm` · `-PrepareOnly` (prepare and check `Base-Enforce.xml` only, without compiling or deploying, for the GPO guide) |
@@ -837,13 +873,14 @@ Files the scripts produce:
 | `C:\WDAC\Source\Base-Audit.xml` / `.wizard-original-*.xml` | Wizard / 0_1 | Baseline (and its pre-fix backup) |
 | `C:\WDAC\Source\PolicyGuid.txt` | 1 | The one GUID for every revision |
 | `C:\WDAC\Source\Events-Allow.xml` / `.original-*.xml` | Wizard / 3_1 | Event rules (and pre-sanitize backup) |
-| `C:\WDAC\Source\Base-Audit-Merged.xml` | 4 | Screened audit policy (reference for script 6) |
-| `C:\WDAC\Source\Base-Enforce*.xml` | 5 / Wizard / 6 | Enforced policy source |
-| `C:\WDAC\Compiled\{GUID}.cip` + `PAW-WDAC-*_v*.cip` | 1, 4, 6 | Active binary + archive per version |
-| `C:\WDAC\Compiled\PAW-WDAC-*_v*.xml` | 1, 4, 6 | The exact XML behind each archived `.cip`, same versioned name |
-| `C:\WDAC\Events\AuditRoundStart.txt`, `ScreenStart.txt` | 1, 4 | Audit / screening window starts |
+| `C:\WDAC\Source\Base-Audit-Merged.xml` | Harvester or legacy script 4 | Next Audit candidate |
+| `C:\WDAC\Source\Base-Enforce*.xml` | Harvester or legacy scripts 5 / Wizard / 6 | Enforcement candidate |
+| `C:\WDAC\Compiled\PAW-WDAC-*_v*.cip` and matching `.xml` | Harvester deployment, 1, 4, 6 | Versioned policy binaries and the exact XML that produced each binary |
+| `C:\WDAC\Compiled\{GUID}.cip` | 1, 4, 6 | Working binary used by the baseline and legacy deploy scripts; not the active Windows copy |
+| `C:\WDAC\Harvest\<run>\` and `latest.json` | Harvester | Evidence, scratch files, backups and the latest non-preview deployment record |
+| `C:\WDAC\Events\AuditRoundStart.txt`, `ScreenStart.txt` | 1, 4, harvester `DeployAudit` | Legacy audit / screening timestamps; the harvester uses the current boot and verified activation |
 | `C:\WDAC\Events\PAW-Audit-3076.evtx` | 3 | Time-boxed `3076` + `3089` export for the Wizard |
-| `C:\WDAC\Logs\*` | all | Transcripts, validation/sanitize CSVs, evidence CSV/MD |
+| `C:\WDAC\Logs\*` | Pre-flight, validation and evidence scripts | Transcripts, findings CSVs and exported event evidence |
 
 ## Appendix B — PowerShell 7 and Windows PowerShell 5.1
 

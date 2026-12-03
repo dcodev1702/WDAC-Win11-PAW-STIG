@@ -206,7 +206,7 @@ footer{color:var(--muted);font-size:12.5px;text-align:center;margin-top:8px}
 <tr><td>Endpoints <b>never downgrade</b></td><td>Going back from Enforce to Audit needs a <i>new</i>, higher Audit package (<a href="#ops">Day-2</a>). Flipping the link back alone does nothing.</td></tr>
 <tr><td>Only <b>one link enabled</b> at a time</td><td>Step 3 disables before it enables; step 4 fails if both are on.</td></tr>
 <tr><td>Disabling or deleting a GPO <b>never removes</b> the policy from devices</td><td>Removal is an explicit step (<a href="#rollback">step 6</a>).</td></tr>
-<tr><td>Each build keeps the <b>options of its source exactly</b></td><td>Only option 3 <code>Enabled:Audit Mode</code> is switched. Every other option, <b>option 18 included</b>, stays as the kit has it; the gates in steps 1 and 5_1 fail on any other difference.</td></tr>
+<tr><td>Each build enables <b>option 18</b></td><td>The package copy enables option 18 even if the source lacks it. Option 3 <code>Enabled:Audit Mode</code> selects Audit or Enforce; all other source options stay unchanged. Screen Audit with option 18 before building Enforce.</td></tr>
 <tr><td>Versions are date-based: <code>YYYY.MM.DD.N</code></td><td>Step 1 picks a version above every version it knows for the GUID: the source XML, this PAW's active policy, earlier packages and both published GPOs. Endpoints always accept it.</td></tr>
 <tr><td>The CodeIntegrity log is raised to <code>CILogSizeMB</code> (500 MB)</td><td>The endpoint script raises it with the first package and never lowers it, so a boot's worth of 3076 events survives until <code>5_1</code> reads them.</td></tr>
 <tr><td>Delivered by a <b>script inside the GPO</b>, not the built-in "Deploy App Control" setting</td><td>That built-in setting only supports the legacy single-policy format (<code>SiPolicy.p7b</code>). Multiple-policy <code>{GUID}.cip</code> files need <code>CiTool</code>, which runs as SYSTEM from the GPO.</td></tr>
@@ -277,7 +277,7 @@ Get-Content C:\WDAC\Source\PolicyGuid.txt</code></pre>
 <li><code>ManagedInstaller = True</code> and <code>Option18 = True</code> (see the warning below)</li>
 </ul>
 <div class="note"><b class="t">Keep the same PolicyID.</b>Endpoints replace a policy in place only when the GUID matches. Steps 0, 1 and 5_1 refuse an XML whose GUID differs from <code>PolicyGuid.txt</code>, and step 2 refuses a GPO that already carries another GUID (<a href="#ops">Day-2: move an OU to another GUID</a>).</div>
-<div class="note warn"><b class="t">Option 18 is ON in the kit, on purpose: every FilePath rule folder must be admin-only in the image.</b>With <code>Disabled:Runtime FilePath Rule Protection</code>, Windows honors a FilePath rule on <b>any</b> folder, also one that standard users can write to: anyone who can write a file there can run it, also under Enforce. Step 0 checks the folders on the reference PAW and step 5 on each PAW, and they <b>warn</b> per user-writable folder. Fix the folder ACL in the image (Administrators and SYSTEM full control, Users read and execute), or allow those files by publisher or hash and drop the rule. Never use paths under <code>C:\Users\&lt;name&gt;\</code>: the portability gate in steps 0, 1 and 5_1 refuses them.</div>
+<div class="note warn"><b class="t">Option 18 is ON in the kit and in every new base package.</b><code>Disabled:Runtime FilePath Rule Protection</code> turns off the runtime ACL check for FilePath rules. Before rollout, verify that only trusted administrators can modify allowed files and folders, including subfolders covered by wildcards. Steps 0 and 5 report writable locations as <b>WARN</b>; those warnings do not block deployment. Fix the ACL in the image or replace the path allow rule with a publisher or hash rule. The portability gate in steps 0, 1 and 5_1 refuses FilePath rules under named user profiles.</div>
 </section>
 
 <!-- ============================================================ SETTINGS -->
@@ -370,7 +370,7 @@ GPO pre-flight: PASSED with 10 warning(s).</code></pre>
 <ol><li><b>Picks the source</b>: <code>-AuditXml</code> if you give one; else <code>C:\WDAC\Source\Base-Audit-Merged.xml</code> if a screening on this PAW produced it (its SHA-256 is in a harvest record); else the kit's <code>Base-Audit.xml</code>. The first round always uses the kit.</li>
 <li><b>Picks the version</b>: today's <code>YYYY.MM.DD.N</code>, above every version it knows for the GUID.</li>
 <li><b>Stamps a copy</b>: option 3 Audit Mode set, name <code>&lt;prefix&gt;-Audit</code>, ID <code>GPO-AUDIT-&lt;version&gt;</code> (the label <code>5_1</code> uses to find this package's events), the version.</li>
-<li><b>Gate</b>, before anything compiles: same GUID as <code>PolicyGuid.txt</code>, a base policy, options differ from the source <b>only</b> by Audit Mode (option 18 stays), the rule sections (EKUs, FileRules, Signers, SigningScenarios, UpdatePolicySigners, CiSigners) are <b>byte-identical</b> to the source, and portability. When an Audit package is already published, a source that drops its rules is a WARN.</li>
+<li><b>Gate</b>, before anything compiles: same GUID as <code>PolicyGuid.txt</code>, a base policy, Audit Mode and option 18 on, all other source options unchanged, rule sections identical to the source, and portability. When an Audit package is already published, a source that drops its rules is a WARN.</li>
 <li><b>Compiles</b> into <code>C:\WDAC\GPO\Packages\&lt;stamp&gt;\Audit\</code>: <code>{GUID}.cip</code>, <code>manifest.json</code> (version, SHA-256, FilePath rules, options, <code>CILogSizeMB</code>) and a copy of <code>Deploy-WDACPolicy.ps1</code>. <code>Packages\&lt;stamp&gt;\xml\</code> keeps the exact XML behind the <code>.cip</code>; <code>5_1</code> merges new rules into exactly that XML.</li></ol>
 <span class="lbl">You should see</span>
 <pre class="out"><code>OK     Source                     Audit from C:\WDAC\Source\Base-Audit.xml (the kit baseline (no harvested rules yet)) - v2026.11.22.1, Audit Mode ON in the source
@@ -378,7 +378,7 @@ OK     Kit baseline               Base-Audit.xml matches the kit (SHA-256 3F47A6
 OK     Published packages         Audit (none published); Enforce (none published)
 OK     Version                    Audit v2026.12.1.1 - today 2026-12-01, counter 1; highest known v2026.11.22.1 (...)
 OK     Audit GUID                 {352CC1A2-...} / base {352CC1A2-...} / Base Policy / v2026.12.1.1 - PolicyGuid.txt {352CC1A2-...}
-OK     Options                    Audit Mode ON; other options as in the source: Disabled:Runtime FilePath Rule Protection, Disabled:Script Enforcement, ...
+OK     Options                    Audit Mode ON; expected source options with option 18 ON: Disabled:Runtime FilePath Rule Protection, Disabled:Script Enforcement, ...
 OK     FilePath rules             9 FilePath allow rule(s); option 18 (Disabled:Runtime FilePath Rule Protection) is in the policy: Windows honors them
                                   on ANY folder, so every rule folder must be admin-only (...)
 OK     Identical &lt;FileRules&gt;      as in the source: 2582 child node(s)
@@ -608,14 +608,14 @@ Harvest: PASSED.</code></pre>
 <tr><td>Screened</td><td>no harvest record, the last harvest screened another Audit version, or it was not <b>CLEAN</b></td></tr>
 <tr><td>Same rules</td><td>the Enforce source differs from the published Audit package's rules (compared by content), or that package's XML is not on this PAW</td></tr>
 </tbody></table></div>
-<p>Any problem is a yellow <b>WARN</b> and a <b>Y/N prompt</b>; <b>N</b> (or a non-interactive session without <code>-NoConfirm</code>) stops with nothing built. The answer is recorded in the manifest (<code>AuditCheck.Confirmed</code>). The Enforce version must be <b>above the published Audit version</b>. The same gate as the Audit build follows, plus: the options equal the published Audit's <b>minus Audit Mode</b>.</p>
+<p>The problems in the table produce a yellow <b>WARN</b> and a <b>Y/N prompt</b>. Answer <b>N</b> and complete screening. The script records any override in <code>AuditCheck.Confirmed</code>. If the published Audit package for this GUID lacks option 18, the build <b>stops outright</b>: build, publish, and screen a new Audit revision with option 18 first. Enforce must be a higher version, with the published Audit's options minus Audit Mode.</p>
 <span class="lbl">You should see</span>
 <pre class="out"><code>OK     Source                       Enforce from C:\WDAC\Source\Base-Enforce.xml (written by 5_1_GPO_harvest_audit_events.ps1 after a clean screening) - ...
 OK     Published packages           Audit v2026.12.3.1 in 'PAW Workstations - AppControl Audit'; Enforce (none published)
 OK     Audit before Enforce         published Audit v2026.12.3.1; harvest 20261203-101500 CLEAN (LastBoot since ...); rules identical to the published Audit v2026.12.3.1
 OK     Version                      Enforce v2026.12.3.2 - today 2026-12-03, next counter after v2026.12.3.1; highest known v2026.12.3.1 (...)
 OK     Enforce GUID                 {352CC1A2-...} / base {352CC1A2-...} / Base Policy / v2026.12.3.2 - PolicyGuid.txt {352CC1A2-...}
-OK     Options                      Audit Mode OFF; other options as in the source: Disabled:Runtime FilePath Rule Protection, Disabled:Script Enforcement, ...
+OK     Options                      Audit Mode OFF; expected source options with option 18 ON: Disabled:Runtime FilePath Rule Protection, Disabled:Script Enforcement, ...
 OK     Options vs published Audit   only Audit Mode differs from Audit v2026.12.3.1
 OK     Identical &lt;FileRules&gt;        as in the source: ... child node(s)
 OK     Enforce package              Base PAW-WDAC-GPO-Enforce v2026.12.3.2 - {352CC1A2-...}.cip ... bytes SHA-256 ...
@@ -753,7 +753,7 @@ The report also has SYSTEM (computer, Windows build, uptime, who ran it), FINDIN
 <li><label><input type="checkbox" data-k="c8"><span><b>V-243451 (WPAW-00-001060)</b>: <code>UsermodeCodeIntegrityPolicyEnforcementStatus = 2</code>, <b>Not a Finding</b> (<code>7_DISA_STIG_CHECK.ps1</code>: PASS, RESULT <code>2 / 2</code>)</span></label></li>
 <li><label><input type="checkbox" data-k="c9"><span>Known-block app blocked (3077). Approved apps and CAC/smart card sign-in work, with no unexpected 3077s</span></label></li>
 <li><label><input type="checkbox" data-k="c10"><span>After a reboot: still 2 / 2; deploy log says <i>already active</i></span></label></li>
-<li><label><input type="checkbox" data-k="c11"><span>Every FilePath rule folder is admin-only in the image (no <i>writable by</i> WARN in steps 0 and 5), because option 18 honors the rules on any folder</span></label></li>
+<li><label><input type="checkbox" data-k="c11"><span>Option 18 is ON in the active and published policies (step 5). Only trusted administrators can modify the files or folders covered by FilePath rules, including subfolders covered by wildcards.</span></label></li>
 <li><label><input type="checkbox" data-k="c12"><span>Evidence saved (step logs, package folders, harvest records, and the <code>7_DISA_STIG_CHECK.ps1</code> transcript of each PAW)</span></label></li>
 </ul>
 </section>
@@ -829,7 +829,7 @@ The report also has SYSTEM (computer, Windows build, uptime, who ran it), FINDIN
 <tr><td>6</td><td><code>6_GPO_rollback.ps1</code></td><td>reference PAW / PAWs</td><td>rollback/removal (Y/N)</td><td><b><code>-Action DisableLinks|RemovePolicy|RemoveGpos</code></b> &middot; <code>-ComputerName</code> &middot; <code>-TargetOU</code> &middot; GPO names &middot; <code>-Force</code> &middot; <code>-NoConfirm</code> &middot; <code>-WhatIf</code></td></tr>
 <tr><td><b>7</b></td><td><b><code>7_DISA_STIG_CHECK.ps1</code></b></td><td>each PAW you prove (elevated)</td><td>nothing; writes no file</td><td>none. The STIG evidence: V-243450 / V-243451 with the policies behind them</td></tr>
 <tr><td>&ndash;</td><td><code>Deploy-WDACPolicy.ps1</code></td><td>PAWs (run by the GPO)</td><td>raises the CodeIntegrity log; deploys the .cip with CiTool</td><td><code>-Mode</code> &middot; <code>-PayloadPath</code> &middot; <code>-NoConfirm</code> (always passed by the GPO)</td></tr>
-<tr><td>&ndash;</td><td><code>GPO-Settings.psd1</code>, <code>WDAC-GPO-Common.ps1</code>, <code>WDAC-Harvest.ps1</code>, <code>WDAC-Harvest-Worker.ps1</code>, <code>WDAC-Version.ps1</code>, <code>WDAC-Confirm.ps1</code></td><td colspan="3">settings and helpers (dot-sourced or started by the steps; you don't run them)</td></tr>
+<tr><td>&ndash;</td><td><code>GPO-Settings.psd1</code>, <code>WDAC-GPO-Common.ps1</code>, <code>WDAC-Policy.ps1</code>, <code>WDAC-Harvest.ps1</code>, <code>WDAC-Harvest-Worker.ps1</code>, <code>WDAC-Version.ps1</code>, <code>WDAC-Confirm.ps1</code></td><td colspan="3">settings and helpers (dot-sourced or started by the steps; you don't run them)</td></tr>
 </tbody></table></div>
 <h3>What each GPO contains</h3>
 <pre><code>\\&lt;domain&gt;\SYSVOL\&lt;domain&gt;\Policies\{GPO-GUID}\

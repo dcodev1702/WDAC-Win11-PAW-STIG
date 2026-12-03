@@ -20,7 +20,7 @@
          files are unioned, which step 4 cleans up.
       3. Adds a FilePath allow rule for each -AdditionalFolderRules entry, skipping (with a warning) a folder that does
          not exist or that an identity other than SYSTEM, Administrators, TrustedInstaller or CREATOR OWNER can write to.
-      4. Turns options 0, 2, 3 (Audit Mode), 6, 9, 10, 11, 13, 16 and 17 ON and deletes options 14, 15, 18, 19 and 20.
+      4. Turns options 0, 2, 3 (Audit Mode), 6, 9, 10, 11, 13, 16, 17 and 18 ON and deletes options 14, 15, 19 and 20.
          Audit Mode is switched back ON when the base was the enforced Base-Enforce.xml.
       5. Stamps the name PAW-WDAC-Audit-Merged, the ID label PAW-AUDIT-MERGED-v2 and the next YYYY.MM.DD.N version
          (WDAC-Version.ps1): above the base XML's version, the version CiTool.exe reports, the archived
@@ -47,8 +47,8 @@
 .PARAMETER AdditionalFolderRules
     Optional admin-writable-only folders to allow with a FilePath rule, each written with a trailing '\*', e.g.
     'C:\Program Files\MyApp\*' (the ACL check reads the parent of the value, i.e. the folder itself). A folder that does
-    not exist, or that standard users can write to, is skipped with a warning, because runtime FilePath rule protection
-    would ignore the rule. Default: @() (none).
+    not exist, or that standard users can write to, is skipped with a warning. With option 18, Windows would honor a
+    rule on a user-writable folder. Default: @() (none).
 
 .PARAMETER ExcludedAppPattern
     Optional regular expression for an application that must NOT be allowed by this policy, such as the block-test
@@ -96,7 +96,7 @@ param(
     [ValidateNotNullOrEmpty()][string]$BaseXml = 'C:\WDAC\Source\Base-Audit.xml',
     # Optional: admin-writable-only folders to allow with a FilePath rule, e.g. 'C:\Program Files\MyApp\*'.
     # A folder that does not exist on this machine is skipped with a warning; a folder standard users can write to is
-    # skipped too (runtime FilePath rule protection would ignore the rule).
+    # skipped too (with option 18, Windows would honor a rule there).
     [string[]]$AdditionalFolderRules = @(),
     # Optional: regex for an application that must NOT be allowed by this policy, e.g. 'MyBlockedApp' (empty = skip the check)
     [string]$ExcludedAppPattern = '',
@@ -145,7 +145,7 @@ foreach ($Folder in $AdditionalFolderRules) {
         "$($_.IdentityReference)" -notmatch 'SYSTEM|Administrators|TrustedInstaller|CREATOR OWNER'
     })
     if ($UserWrite.Count -gt 0) {
-        Write-Warning "Skipping FilePath rule - $FolderPath is writable by $((@($UserWrite.IdentityReference) | Select-Object -Unique) -join ', '). Runtime FilePath rule protection would ignore it; allow that application with Publisher or Hash rules instead."
+        Write-Warning "Skipping FilePath rule - $FolderPath is writable by $((@($UserWrite.IdentityReference) | Select-Object -Unique) -join ', '). Option 18 would make the rule effective there; use a Publisher or Hash rule instead."
         continue
     }
     Write-Host "Adding admin-protected FilePath rule: $Folder" -ForegroundColor Cyan
@@ -183,18 +183,16 @@ foreach ($Folder in $AdditionalFolderRules) {
 #     13 = Enabled:Managed Installer (MECM / Intune is the managed installer in this environment)
 #     16 = Enabled:Update Policy No Reboot
 #     17 = Enabled:Allow Supplemental Policies
-foreach ($OptOn in @(0, 2, 3, 6, 9, 10, 11, 13, 16, 17)) {
+#     18 = Disabled:Runtime FilePath Rule Protection
+foreach ($OptOn in @(0, 2, 3, 6, 9, 10, 11, 13, 16, 17, 18)) {
     Set-RuleOption -FilePath $MergedXml -Option $OptOn -ErrorAction Stop
 }
 #    Ensure UNWANTED options (often leaked by Wizard event policies) are OFF:
 #     14 = Enabled:Intelligent Security Graph Authorization
 #     15 = Enabled:Invalidate EAs on Reboot
-#     18 = Disabled:Runtime FilePath Rule Protection - removed only when the BASE doesn't have it (an event policy can
-#          leak it in); a base that has it (the shared kit, on purpose) keeps it
 #     19 = Enabled:Dynamic Code Security
 #     20 = Enabled:Revoked Expired As Unsigned
-$Keep18 = @($BaseDoc.SiPolicy.Rules.Rule.Option) -contains 'Disabled:Runtime FilePath Rule Protection'
-foreach ($OptOff in @(@(14, 15, 18, 19, 20) | Where-Object { -not ($_ -eq 18 -and $Keep18) })) {
+foreach ($OptOff in @(14, 15, 19, 20)) {
     Set-RuleOption -FilePath $MergedXml -Option $OptOff -Delete -ErrorAction Stop
 }
 
@@ -243,14 +241,15 @@ $Check = [pscustomobject]@{
     MatchesBaseline     = ($MergedDoc.SiPolicy.PolicyID -ieq $PolicyGuid)
     VersionEx           = $MergedDoc.SiPolicy.VersionEx
     AuditModeOn         = ($Opts -contains 'Enabled:Audit Mode')
+    Option18On          = ($Opts -contains 'Disabled:Runtime FilePath Rule Protection')
     SupplementalOn      = ($Opts -contains 'Enabled:Allow Supplemental Policies')
     BootAuditOn         = ($Opts -contains 'Enabled:Boot Audit On Failure')
     ExcludedAppInPolicy = $HasExcludedApp
 }
 $Check | Format-List
 
-if (-not ($Check.MatchesBaseline -and $Check.AuditModeOn -and $Check.SupplementalOn -and $Check.BootAuditOn -and -not $Check.ExcludedAppInPolicy)) {
-    throw 'STOP: Merged policy verification failed! Review the values above (MatchesBaseline/AuditModeOn/SupplementalOn/BootAuditOn must be True; ExcludedAppInPolicy must be False).'
+if (-not ($Check.MatchesBaseline -and $Check.AuditModeOn -and $Check.Option18On -and $Check.SupplementalOn -and $Check.BootAuditOn -and -not $Check.ExcludedAppInPolicy)) {
+    throw 'STOP: Merged policy verification failed! Review the values above (MatchesBaseline/AuditModeOn/Option18On/SupplementalOn/BootAuditOn must be True; ExcludedAppInPolicy must be False).'
 }
 
 

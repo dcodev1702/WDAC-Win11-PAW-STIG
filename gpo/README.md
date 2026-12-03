@@ -66,7 +66,7 @@ Microsoft's guidance is the same: *"All App Control for Business policy changes 
 | The endpoint script **never downgrades** | Going back from Enforce to Audit needs a new, higher Audit package (§11.2). |
 | Both GPOs are linked to the OU; **only one link is enabled** | `3_GPO_set_mode.ps1` disables before it enables; step 4 fails if both are on. |
 | **Disabling or deleting a GPO never removes the policy** from a device | Removal is an explicit step (`6_GPO_rollback.ps1 -Action RemovePolicy`). |
-| Each build keeps the **options of its source exactly** | Only `Enabled:Audit Mode` (option 3) is switched. Every other option, **option 18 included**, stays as the kit has it, and the gates in steps 1 and 5_1 fail on any other difference. |
+| Each build enables **option 18** | The package copy gets option 18 even if the source lacks it. Option 3 selects Audit or Enforce; all other source options stay unchanged. Screen a published Audit revision with option 18 before building Enforce. |
 | The Enforce rules **are** the screened Audit rules | Step 1 compares them by content with the published Audit package before it compiles. |
 
 ### 1.4 Versions
@@ -136,7 +136,7 @@ The policy holds rules, options and one GUID. It names no domain, OU, computer o
 3. Run the flow (§4).
 
 > [!WARNING]
-> **Option 18 is ON in the base** (`Disabled:Runtime FilePath Rule Protection`), on purpose. With it, Windows honors a FilePath rule on **any** folder, also one that standard users can write to: anyone who can write a file there can run it, also under Enforce. Every FilePath rule folder must therefore be **admin-only in the image**. Step 0 checks them on the reference PAW and step 5 on each endpoint, and they **warn** per user-writable folder. On the lab image, `C:\ADMIN` (rule `%OSDRIVE%\admin\*`) inherits *Authenticated Users: Modify* from `C:\`. Remove that write access in the image, for example `icacls C:\ADMIN /inheritance:r /grant:r "*S-1-5-32-544:(OI)(CI)F" "*S-1-5-18:(OI)(CI)F" "*S-1-5-32-545:(OI)(CI)RX"` (Administrators and SYSTEM full control, Users read and execute), or allow those files by publisher or hash and drop the rule.
+> **Option 18 is ON in the kit and in every new base package.** `Disabled:Runtime FilePath Rule Protection` turns off the runtime ACL check for FilePath rules. Before rollout, verify that only trusted administrators can modify any allowed path, including subfolders covered by wildcards. Steps 0 and 5 report writable locations as **WARN**, not a deployment block. On the lab image, `C:\admin` (rule `%OSDRIVE%\admin\*`) inherited *Authenticated Users: Modify* from `C:\`. Remove standard-user write access in the image and verify effective access, or replace the wildcard with publisher or hash rules. A passing STIG check does not resolve a FilePath ACL warning.
 
 **Guards that keep it portable:**
 
@@ -259,14 +259,14 @@ The source is `-EnforceXml` or `C:\WDAC\Source\Base-Enforce.xml`, which `5_1` wr
 | Screened | no harvest record, the last harvest screened another Audit version, or it was not **CLEAN** |
 | Same rules | the Enforce source differs from the published Audit package's rules (compared by content), or that package's XML is not on this PAW |
 
-Any problem is a yellow **WARN** and a **Y/N prompt** (*"build an ENFORCE package WITHOUT a screened Audit policy"*). **N**, or a non-interactive session without `-NoConfirm`, stops with nothing built. The answer is recorded in the manifest (`AuditCheck.Confirmed`). The Enforce version must also be **above the published Audit version**, or step 1 stops.
+The problems in the table produce a yellow **WARN** and a **Y/N prompt** (*"build an ENFORCE package WITHOUT a screened Audit policy"*). Answer **N** and complete screening. The script records any override in `AuditCheck.Confirmed`. **If the published Audit package for this GUID lacks option 18, the build stops outright:** build, publish, and screen a new Audit revision with option 18 first. The Enforce version must also be **above the published Audit version**.
 
 ### 6.3 Gate and Output
 
-Before anything compiles, the copy of the source gets option 3 set (Audit) or removed (Enforce), the name `<prefix>-<Mode>`, the ID `GPO-<MODE>-<version>` and its version. Then the gate checks:
+Before anything compiles, the package copy gets option 18 enabled, option 3 set (Audit) or removed (Enforce), the name `<prefix>-<Mode>`, the ID `GPO-<MODE>-<version>`, and its version. The source XML is not changed. Then the gate checks:
 
 - the GUID equals `PolicyGuid.txt` and the policy is a base policy;
-- the options differ from the source **only** by `Enabled:Audit Mode`, and an Enforce package's options equal the published Audit's minus Audit Mode;
+- the package enables option 18 and sets `Enabled:Audit Mode` for the requested mode; all other source options stay unchanged. An Enforce package's options must equal the published Audit's minus Audit Mode;
 - `<EKUs>`, `<FileRules>`, `<Signers>`, `<SigningScenarios>`, `<UpdatePolicySigners>` and `<CiSigners>` are **byte-identical** to the source;
 - **portability** of the policy and every `-SupplementalXml`.
 
@@ -324,6 +324,7 @@ Step 3 needs only the GPO of the requested mode to exist, links a published GPO 
 | `Win32_DeviceGuard` (`0` OFF · `1` AUDIT · `2` ENFORCING) | **V-243451 user `1 (AUDIT)`**, an open finding until Enforce. V-243450 kernel reads `1 (AUDIT)` or `2 (ENFORCING)`. |
 | 3076 / 3077 since deployment | reported; 3076 in Audit points to `5_1` |
 | FilePath rule folders of the published manifest, checked on the endpoint | admin-only; a missing or user-writable folder is a WARN, worded for option 18 (§3.2) |
+| Option 18 on the endpoint | the active policy must match the published manifest (ON for new packages) |
 
 After the table, step 5 prints the **STIG check** for each computer: **green** `2 (ENFORCING)` = compliant, **yellow** `1 (AUDIT)` = logs only, **red** `0 (OFF)` = App Control is not active. For the full STIG report of a PAW (findings, which policies produce each value, rule options, Windows built-in policies), run `.\7_DISA_STIG_CHECK.ps1` on it.
 

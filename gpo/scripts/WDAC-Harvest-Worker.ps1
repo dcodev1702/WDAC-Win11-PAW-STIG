@@ -11,7 +11,7 @@
     It changes nothing on the device: it reads one JSON request and writes only the two XML files and the JSON result
     the request names (in the harvest's work folder).
 
-    Request: { Level, Fallback[], BaseXml, EventsXml, MergedXml, ResultJson, Files[ { Key, Path, Kernel } ] }
+    Request: { Level, Fallback[], BaseXml, EventsXml, MergedXml, ResultJson, Files[ { Key, Path, Kernel, ExpectedFlatHash } ] }
       1. Each user-mode file is copied to <work>\stage\<n>\ and the stage folder is scanned ONCE with Get-SystemDriver, so
          ConfigCI parses the CatRoot catalogs once instead of once per file (about 30 s each time on a PAW). Then
          New-CIPolicyRule -DriverFiles <that file> -Level <Level> -Fallback <Fallback> per file. A driver (Kernel = true,
@@ -96,7 +96,7 @@ try {
             elseif ($_.Root) { 'Signer' }
             else { 'Hash' }
         } | Sort-Object -Unique)
-        $Row.Level = if ($Kinds -contains 'FilePublisher') { 'FilePublisher' } elseif ($Kinds -contains 'Signer') { "$($Req.Level)" } elseif ($Kinds -contains 'Hash') { 'Hash' } else { '' }
+        $Row.Level = if ($Kinds -contains 'FilePublisher') { 'FilePublisher' } elseif ($Kinds -contains 'Signer' -and $Req.Level -eq 'FilePublisher' -and $Fallback -contains 'Publisher') { 'Publisher' } elseif ($Kinds -contains 'Signer') { "$($Req.Level)" } elseif ($Kinds -contains 'Hash') { 'Hash' } else { '' }
         $Row.Rules = $Got.Count
         $Row.Warnings = (@($Warn) | Where-Object { $_ } | ForEach-Object { "$_" }) -join ' / '
         $Row.Ok = ($Got.Count -gt 0)
@@ -121,11 +121,24 @@ try {
             if (-not $Path -or $Path -match '[\[\]\*\?]' -or -not (Test-Path -LiteralPath $Path -PathType Leaf)) { throw 'file not found on this device (or wildcard characters in its path)' }
             # A driver (seen in the kernel scenario, or a .sys) keeps the per-file call: the staged scan classifies a copied
             # driver as a user-mode file and would drop its kernel-scenario (131) rule. Drivers are rare in a harvest.
-            if ([bool]$F.Kernel -or $Path -match '(?i)\.sys$') { Add-WorkerRules $Row @{ DriverFilePath = $Path }; continue }
+            if ([bool]$F.Kernel -or $Path -match '(?i)\.sys$') {
+                if ($F.ExpectedFlatHash) {
+                    # Keep the original open without write or delete sharing while ConfigCI scans it for kernel rules.
+                    $Stream = [IO.File]::Open($Path, 'Open', 'Read', 'Read')
+                    try {
+                        if ((Get-FileHash -InputStream $Stream -Algorithm SHA256).Hash -ne $F.ExpectedFlatHash) { throw 'driver changed since the audit event' }
+                        Add-WorkerRules $Row @{ DriverFilePath = $Path }
+                    }
+                    finally { $Stream.Dispose() }
+                }
+                else { Add-WorkerRules $Row @{ DriverFilePath = $Path } }
+                continue
+            }
             $Dir = Join-Path $Stage ($n++)
             New-Item -ItemType Directory -Path $Dir -Force | Out-Null
             $Copy = Join-Path $Dir (Split-Path -Leaf $Path)
             Copy-Item -LiteralPath $Path -Destination $Copy -ErrorAction Stop
+            if ($F.ExpectedFlatHash -and (Get-FileHash -LiteralPath $Copy -Algorithm SHA256).Hash -ne $F.ExpectedFlatHash) { throw 'file changed since the audit event' }
             $Staged.Add([pscustomobject]@{ Row = $Row; Copy = $Copy; StageDir = "$Dir\"; OrigDir = "$(Split-Path -Parent $Path)\" })
         }
         catch { $Row.Error = $_.Exception.Message }

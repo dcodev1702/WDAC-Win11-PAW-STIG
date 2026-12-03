@@ -186,7 +186,7 @@ try {
     Assert-That ($S.PolicyID -ieq $Guid -and $S.BasePolicyID -ieq $Guid -and $S.PolicyType -eq 'Base Policy') 'Kit Base-Audit.xml identity' "v$($S.VersionEx), PolicyID = BasePolicyID = PolicyGuid.txt, $($S.PolicyType)"
     Assert-That ($KitOptions -contains 'Enabled:Audit Mode') 'Kit Base-Audit.xml mode' "options: $($KitOptions -join ', ')"
     # Option 18 is recorded, not required: the later checks expect every step to keep the kit's choice
-    Add-TestResult 'OK' 'Kit option 18' $(if (Test-WdacFilePathProtectionOff $KitOptions) { "present ($WdacOption18): every step must keep it" } else { 'absent: runtime FilePath rule protection ON' })
+    Assert-That (Test-WdacFilePathProtectionOff $KitOptions) 'Kit option 18' "the base must include $WdacOption18"
     foreach ($Row in (Get-WdacPortabilityFindings $KitAudit)) { Assert-That ($Row.Status -eq 'OK') "Kit $($Row.Check)" $Row.Detail }
     # Compile the kit into the work folder only (a .cip there is never deployed)
     $Cip = Join-Path $WorkRoot 'kit-Base-Audit.cip'
@@ -551,10 +551,18 @@ try {
         $Row = $S4.Rows | Where-Object { $_.Check -eq 'Active mode for the OU' } | Select-Object -First 1
         Assert-That ($S4.ExitCode -eq 0 -and -not (Format-Fails $S4) -and $Row.Detail -eq 'Audit') "$K step 4 -Mode Audit (Audit active)" "exit $($S4.ExitCode), active mode $($Row.Detail)$(if (Format-Fails $S4) { '; FAIL: ' + (Format-Fails $S4) })"
 
-        # A second Audit build (the next harvest round) keeps every rule of the published Audit package
-        $S1B = Invoke-WdacStep (Join-Path $Scr '1_GPO_build_packages.ps1') @{ Mode = 'Audit' }
+        # A second Audit build keeps the published rules and upgrades a legacy source without altering that source.
+        $LegacyAudit = Join-Path $Root 'legacy-audit.xml'
+        Copy-Item -LiteralPath $MA.PolicyXml -Destination $LegacyAudit
+        Set-RuleOption -FilePath $LegacyAudit -Option 18 -Delete
+        $LegacyHash = (Get-FileHash -LiteralPath $LegacyAudit -Algorithm SHA256).Hash
+        $S1B = Invoke-WdacStep (Join-Path $Scr '1_GPO_build_packages.ps1') @{ Mode = 'Audit'; AuditXml = $LegacyAudit }
         $Row = $S1B.Rows | Where-Object { $_.Check -eq 'Rules of the published Audit' } | Select-Object -First 1
         Assert-That ($S1B.ExitCode -eq 0 -and $Row.Status -eq 'OK') "$K step 1 second Audit build keeps the published rules" "exit $($S1B.ExitCode): [$($Row.Status)] $($Row.Detail)"
+        $NextAudit = Read-WdacManifest (Join-Path ((Get-Content -LiteralPath $PtrA -Raw).Trim()) 'Audit')
+        Assert-That (((Get-WdacPolicyOptions $NextAudit.PolicyXml) -join '|') -eq ($KitOptions -join '|') -and
+            (Test-WdacFilePathProtectionOff @($NextAudit.Options)) -and
+            (Get-FileHash -LiteralPath $LegacyAudit -Algorithm SHA256).Hash -eq $LegacyHash) "$K step 1 defaults option 18 on in Audit" 'all other options unchanged; package XML and manifest match; legacy source untouched'
 
         # 5_1 on a device that does not run the published (simulated) Audit package: STOP, nothing written
         if ($K -eq $Enclaves[0].Key) {
@@ -567,10 +575,11 @@ try {
             Assert-That ($S51.ExitCode -eq 1 -and "$($Stop.Detail)" -like '*does not run the published Audit package*' -and -not $Wrote) "$K step 5_1 stops on a device without the package" "exit $($S51.ExitCode), Source or latest.json changed: $Wrote - $($Stop.Detail)"
         }
 
-        # Enforce: Base-Enforce.xml = the published Audit policy with Audit Mode OFF (what 5_1 writes after a CLEAN screening)
+        # Enforce: the published Audit rules, with a legacy candidate missing option 18.
         $EnforceXml = Join-Path $Src 'Base-Enforce.xml'
         Copy-Item -LiteralPath $MA.PolicyXml -Destination $EnforceXml -Force
         Set-RuleOption -FilePath $EnforceXml -Option 3 -Delete
+        Set-RuleOption -FilePath $EnforceXml -Option 18 -Delete
         $EnforceHash = (Get-FileHash -LiteralPath $EnforceXml -Algorithm SHA256).Hash
         # No harvest record yet: step 1 WARNs 'Audit before Enforce' and its Y/N prompt gets N (or cannot be shown): nothing built
         $SE1 = Invoke-WdacStep (Join-Path $Scr '1_GPO_build_packages.ps1') @{ Mode = 'Enforce' }
@@ -589,6 +598,7 @@ try {
         $EOptions = Get-WdacPolicyOptions $ME.PolicyXml
         $WantE = @($KitOptions | Where-Object { $_ -ne 'Enabled:Audit Mode' })
         Assert-That ([version]$VE -gt [version]$VA -and ($EOptions -join '|') -eq ($WantE -join '|') -and $ME.AuditCheck.Confirmed -eq $false) "$K step 1 Enforce options = kit options minus Audit Mode" "Enforce v$VE above Audit v$VA; $($EOptions.Count) option(s)$(if (Test-WdacFilePathProtectionOff $EOptions) { ', option 18 kept' }); confirmed at a prompt: $($ME.AuditCheck.Confirmed)"
+        Assert-That ((Test-WdacFilePathProtectionOff @($ME.Options)) -and (Get-FileHash -LiteralPath $EnforceXml -Algorithm SHA256).Hash -eq $EnforceHash) "$K step 1 defaults option 18 on in Enforce" 'manifest records option 18; legacy source untouched'
 
         # step 2 -Mode Enforce, step 4 (both), then step 3 Enforce and step 4 again
         $S2E = Invoke-WdacStep (Join-Path $Scr '2_GPO_create_gpos.ps1') @{ Mode = 'Enforce'; NoConfirm = $true }

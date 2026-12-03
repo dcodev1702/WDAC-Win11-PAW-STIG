@@ -155,7 +155,7 @@ try {
         # CiTool: this GUID, other active custom base policies (they would intersect) and the supplementals of this base
         $Pol = @((& $CiTool --list-policies -json | ConvertFrom-Json).Policies)
         $G2 = $Guid.Trim('{}').ToLower()
-        $Out.Policy = $Pol | Where-Object { $_.PolicyID -eq $G2 } | Select-Object -First 1 PolicyID, FriendlyName, VersionString, IsEnforced, IsAuthorized
+        $Out.Policy = $Pol | Where-Object { $_.PolicyID -eq $G2 } | Select-Object -First 1 PolicyID, FriendlyName, VersionString, IsEnforced, IsAuthorized, PolicyOptions
         $Out.OtherBases = @($Pol | Where-Object { -not $_.IsSystemPolicy -and $_.IsEnforced -and $_.PolicyID -eq $_.BasePolicyID -and $_.PolicyID -ne $G2 } | ForEach-Object { "$($_.FriendlyName) {$($_.PolicyID)}" })
         $Out.Supplementals = @($Pol | Where-Object { -not $_.IsSystemPolicy -and $_.BasePolicyID -eq $G2 -and $_.PolicyID -ne $G2 } | ForEach-Object { "$($_.FriendlyName) v$($_.VersionString) authorized=$($_.IsAuthorized)" })
         $Out.CipOnDisk = Test-Path (Join-Path $env:SystemRoot "System32\CodeIntegrity\CiPolicies\Active\{$G2}.cip")
@@ -208,6 +208,11 @@ try {
         $P = $X.Policy
         $VerOk =($P -and $P.IsEnforced -and $P.VersionString -eq $Base.Version)
         Add-WdacResult $R $(if ($VerOk) { 'OK' } else { 'FAIL' }) "$C active policy" $(if ($P) { "$($P.FriendlyName) {$($P.PolicyID)} v$($P.VersionString) active=$($P.IsEnforced) authorized=$($P.IsAuthorized) (GPO package v$($Base.Version))" } else { 'policy not present' })
+        if ($VerOk -and $Man.PSObject.Properties.Name -contains 'Options') {
+            $Want18 = Test-WdacFilePathProtectionOff @($Man.Options)
+            $Has18 = Test-WdacFilePathProtectionOff @($P.PolicyOptions)
+            Add-WdacResult $R $(if ($Has18 -eq $Want18) { 'OK' } else { 'FAIL' }) "$C option 18" "active: $(if ($Has18) { 'ON' } else { 'OFF' }); published: $(if ($Want18) { 'ON' } else { 'OFF' })"
+        }
         Add-WdacResult $R $(if ($X.CipOnDisk) { 'OK' } else { 'FAIL' }) "$C .cip on disk" "CiPolicies\Active\$($Base.PolicyGuid).cip present=$($X.CipOnDisk)"
         Add-WdacResult $R $(if ($X.Ev3099) { 'OK' } else { 'WARN' }) "$C Event 3099" $(if ($X.Ev3099) { $X.Ev3099 -join '' } else { "none since $($X.Since)" })
         $Stig.Add([pscustomobject]@{ Computer = $C; Kmci = $X.KMCI; Umci = $X.UMCI })

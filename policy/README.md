@@ -1,6 +1,6 @@
 # Portable Policy Kit
 
-One App Control base policy for every enclave (domain and OU) whose PAWs come from the same image. Copy the three files into `C:\WDAC\Source` on each enclave's reference device, check the hashes, then run the GPO flow. The steps and the guards are in [GPO README §3.2](../gpo/README.md#32-one-policy-kit-four-enclaves).
+One App Control base policy for standalone PAWs and for enclaves (domains and OUs) whose PAWs share an image. Copy the three files to `C:\WDAC\Source` on the standalone PAW or each GPO reference PAW. Verify the SHA-256 hashes against `SHA256SUMS.txt` before editing the working copies. Then follow the [standalone runbook](../standalone/README.md#wizard-free-standalone-run) or the [GPO guide](../gpo/README.md#32-one-policy-kit-four-enclaves).
 
 | File | Content | Use |
 | --- | --- | --- |
@@ -12,11 +12,11 @@ Each enclave makes its own `Base-Enforce.xml`. `5_1_GPO_harvest_audit_events.ps1
 
 ## What the base contains
 
-- **Options:** Unsigned System Integrity Policy, UMCI, Audit Mode, Advanced Boot Options Menu, Boot Audit On Failure, Inherit Default Policy, Update Policy No Reboot, Allow Supplemental Policies, Managed Installer, Required:WHQL, Disabled:Script Enforcement, and **option 18, Disabled:Runtime FilePath Rule Protection**. Every step keeps the options exactly as the base has them; only Audit Mode is switched for Enforce.
+- **Options:** Unsigned System Integrity Policy, UMCI, Audit Mode, Advanced Boot Options Menu, Boot Audit On Failure, Inherit Default Policy, Update Policy No Reboot, Allow Supplemental Policies, Managed Installer, Required:WHQL, Disabled:Script Enforcement, and **option 18, Disabled:Runtime FilePath Rule Protection**. Both deployment paths enable option 18 by default and keep it when switching from screened Audit to Enforce.
 - **Deny rules:** Microsoft's recommended driver block rules and user-mode block rules, including `MSBuild.exe`, `MSBuild.dll` and `Microsoft.Build.dll`.
 - **Allow rules for the shared tooling:** VMware Tools, Tenable Nessus, OpenSSL, HID ActivClient, DoD PKE InstallRoot, Splunk Universal Forwarder and Veeam, by publisher, file attributes, hash and folder path.
 
-**Option 18 and the FilePath rules.** With option 18, Windows honors a FilePath rule on any folder, also one standard users can write to. Anyone who can write a file into such a folder can then run it, also under Enforce. Every FilePath rule folder must therefore be admin-only in the image. `0_GPO_pre-flight.ps1` checks the folders on the reference device and `5_GPO_validate_endpoint.ps1` on each endpoint, and they warn per folder that standard users can write to.
+**Option 18 and FilePath rules.** Option 18 disables the runtime ACL check for FilePath rules; it does not change folder permissions. Before rollout, verify that standard users cannot modify any FilePath allow location, including subfolders covered by wildcards. GPO steps 0 and 5 report unsafe ACLs as warnings. Restrict write access or replace the path allow rule with a publisher or hash rule before deploying.
 
 No rule names a user profile, and the kit contains no lab user, computer or domain name. Step 1's portability gate refuses any policy that has such a rule.
 

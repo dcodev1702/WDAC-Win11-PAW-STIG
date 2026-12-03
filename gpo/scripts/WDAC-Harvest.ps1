@@ -142,9 +142,10 @@ function ConvertFrom-WdacCiEvents($Records, [hashtable]$DeviceMap) {
     $Sig = @{}
     foreach ($Rec in @($Records | Where-Object { $_ -and $_.Id -eq 3089 })) {
         $Key = "$($Rec.ActivityId)"
+        if (-not $Key -or $Key -eq [guid]::Empty.ToString()) { continue }
         if (-not $Sig.ContainsKey($Key)) { $Sig[$Key] = New-Object System.Collections.Generic.List[object] }
         $D = Get-WdacEventData $Rec
-        $Sig[$Key].Add([pscustomobject]@{ Publisher = $D['PublisherName']; Issuer = $D['IssuerName']; PublisherTBS = $D['PublisherTBSHash']; IssuerTBS = $D['IssuerTBSHash']; NotValidAfter = $D['NotValidAfter'] })
+        $Sig[$Key].Add([pscustomobject]@{ Publisher = $D['PublisherName']; Issuer = $D['IssuerName']; PublisherTBS = $D['PublisherTBSHash']; IssuerTBS = $D['IssuerTBSHash']; NotValidAfter = $D['NotValidAfter']; VerificationError = $D['VerificationError'] })
     }
     $Out = New-Object System.Collections.Generic.List[object]
     foreach ($Rec in @($Records | Where-Object { $_ -and $_.Id -eq 3076 })) {
@@ -162,6 +163,7 @@ function ConvertFrom-WdacCiEvents($Records, [hashtable]$DeviceMap) {
             File             = (ConvertTo-WdacDosPath $D['File Name'] $DeviceMap)
             Process          = (ConvertTo-WdacDosPath $D['Process Name'] $DeviceMap)
             Scenario         = $(if ($D['SI Signing Scenario'] -eq '0') { 'Kernel' } else { 'User' })
+            ScenarioId       = $D['SI Signing Scenario']
             Sha1             = "$($D['SHA1 Hash'])".ToUpperInvariant()
             Sha256           = "$($D['SHA256 Hash'])".ToUpperInvariant()
             Sha1Flat         = "$($D['SHA1 Flat Hash'])".ToUpperInvariant()
@@ -175,6 +177,8 @@ function ConvertFrom-WdacCiEvents($Records, [hashtable]$DeviceMap) {
             PolicyName       = $D['PolicyName']
             PolicyId         = $D['PolicyID']
             PolicyGuid       = "$($D['PolicyGUID'])".Trim().Trim('{}').ToLowerInvariant()
+            PolicyHash       = "$($D['PolicyHash'])".ToUpperInvariant()
+            SignatureErrors  = @($All | ForEach-Object { $_.VerificationError } | Where-Object { $_ -and $_ -notmatch '^(0x)?0+$' } | Sort-Object -Unique)
             Signers          = $Signed
             Publisher        = (@($Signed | ForEach-Object { $_.Publisher } | Select-Object -Unique) -join ' | ')
             Issuer           = (@($Signed | ForEach-Object { $_.Issuer } | Select-Object -Unique) -join ' | ')
@@ -269,7 +273,7 @@ function Find-WdacDenyRule($Ev, $Index) {
 # De-conflicted plan: one item per file. Action = FromFile (rule from the file on disk) | FromEvent (hash rules from the event) |
 # Denied (a deny rule of the base matches - an allow rule cannot help) | Excluded (-ExcludedAppPattern).
 # Returns ONE array, sorted by Action and file.
-function Get-WdacHarvestPlan($Events, $DenyIndex, [string]$ExcludedAppPattern) {
+function Get-WdacHarvestPlan($Events, $DenyIndex, [string]$ExcludedAppPattern, [switch]$MatchAuditedFile) {
     $Items = New-Object System.Collections.Generic.List[object]
     # One group per file path (case-insensitive); the newest event supplies the file's details
     foreach ($G in @($Events | Group-Object { "$($_.File)".ToLowerInvariant() })) {
@@ -295,23 +299,32 @@ function Get-WdacHarvestPlan($Events, $DenyIndex, [string]$ExcludedAppPattern) {
         $Wild = $File -match '[\[\]\*\?]'
         $OnDisk = $false
         if (-not $Wild -and $File -match '^[A-Za-z]:\\') { try { $OnDisk = Test-Path -LiteralPath $File -PathType Leaf } catch { $OnDisk = $false } }
-        $Same = $false
-        if ($OnDisk) { try { $Same = $Flat -contains (Get-FileHash -LiteralPath $File -Algorithm SHA256 -ErrorAction Stop).Hash } catch { $Same = $false } }
+        $DiskHash = ''
+        if ($OnDisk) { try { $DiskHash = (Get-FileHash -LiteralPath $File -Algorithm SHA256 -ErrorAction Stop).Hash } catch { $Flags.Add('could not read file hash') } }
+        $Same = $DiskHash -and $Flat -contains $DiskHash
+        $Exact = $Same -and @($Evs | Where-Object Sha256Flat -ne $DiskHash).Count -eq 0
+        if ($MatchAuditedFile -and -not $Exact) { $Same = $false }
         if ($Wild) { $Flags.Add('wildcard characters in the path') }
         if (-not $OnDisk) { $Flags.Add('not on disk') } elseif (-not $Same) { $Flags.Add('changed since the event') }
+        $SigErrors = @($Evs | ForEach-Object { $_.SignatureErrors } | Sort-Object -Unique)
+        if ($SigErrors.Count) { $Flags.Add("signature verification codes: $($SigErrors -join ', ')") }
         # -ExcludedAppPattern is tested against the path, original file name, product, publisher and process
         $Excluded = $false
         if ($ExcludedAppPattern) { foreach ($T in @($File, $Last.OriginalFileName, $Last.ProductName, $Pub, $Last.Process)) { if ($T -and $T -match $ExcludedAppPattern) { $Excluded = $true } } }
         $Deny = ''
         foreach ($E in $Evs) { $Deny = Find-WdacDenyRule $E $DenyIndex; if ($Deny) { break } }
         # Precedence: Excluded, then Denied, then FromFile (on disk), else FromEvent (hash rules from the event)
-        $Action = if ($Excluded) { 'Excluded' } elseif ($Deny) { 'Denied' } elseif ($OnDisk) { 'FromFile' } else { 'FromEvent' }
+        # A disk rule cannot stand in for another observed revision or signing scenario.
+        $CanUseDisk = $OnDisk -and (-not $MatchAuditedFile -or ($Exact -and $Scen.Count -eq 1 -and ($File -notlike '*.sys' -or $Scen[0] -eq 'Kernel')))
+        $Action = if ($Excluded) { 'Excluded' } elseif ($Deny) { 'Denied' } elseif ($CanUseDisk) { 'FromFile' } else { 'FromEvent' }
         $Items.Add([pscustomobject]@{
             Key = $G.Name; File = $File; Display = (ConvertTo-WdacPortablePath $File); Action = $Action; Level = ''; Rules = 0; Note = ''
             Flags = $Flags.ToArray(); Scenarios = $Scen; Signed = $Signed; Publisher = $Pub; Issuer = $Iss; DenyRule = $Deny
             OriginalFileName = $Last.OriginalFileName; ProductName = $Last.ProductName; FileVersion = $Last.FileVersion
             Process = (ConvertTo-WdacPortablePath $Last.Process); Events = $Evs.Count; FirstSeen = $Evs[0].Time; LastSeen = $Last.Time
             Hashes = $Hashes; Sha256 = $Last.Sha256
+            ExpectedFlatHash = $(if ($MatchAuditedFile -and $CanUseDisk) { $DiskHash } else { '' })
+            MissingEventHash = [bool](@($Evs | Where-Object { $_.Sha1 -notmatch '^[A-F0-9]{40}$' -and $_.Sha256 -notmatch '^[A-F0-9]{64}$' }).Count)
         })
     }
     return , @($Items.ToArray() | Sort-Object Action, Display)
@@ -329,7 +342,7 @@ function Invoke-WdacRuleWorker([string]$WorkerPath, [string]$WorkDir, [string]$B
         Level = $Level; Fallback = @($Fallback); BaseXml = $BaseXml
         EventsXml = (Join-Path $WorkDir 'events-rules.xml'); MergedXml = (Join-Path $WorkDir 'merged.xml'); ResultJson = (Join-Path $WorkDir 'worker-result.json')
         # Kernel = the events saw the file in the kernel scenario: the worker builds a driver's rules on its own (see the worker)
-        Files = @($Items | ForEach-Object { [ordered]@{ Key = $_.Key; Path = $_.File; Kernel = (@($_.Scenarios) -contains 'Kernel') } })
+        Files = @($Items | ForEach-Object { [ordered]@{ Key = $_.Key; Path = $_.File; Kernel = (@($_.Scenarios) -contains 'Kernel'); ExpectedFlatHash = "$($_.ExpectedFlatHash)" } })
     }
     $ReqFile = Join-Path $WorkDir 'worker-request.json'
     # UTF-8 WITH a BOM: Windows PowerShell 5.1 reads a BOM-less file as ANSI and would mangle non-ASCII paths
@@ -418,7 +431,7 @@ function Complete-WdacMergedPolicy([System.Xml.XmlDocument]$Doc, [string]$BaseXm
         $Mine = $Doc.SelectSingleNode("/s:SiPolicy/s:$Name", $Ns); $Theirs = $Base.SelectSingleNode("/s:SiPolicy/s:$Name", $BNs)
         if ($Theirs -and $Mine) { [void]$Doc.DocumentElement.ReplaceChild($Doc.ImportNode($Theirs, $true), $Mine) }
         elseif ($Theirs) { [void]$Doc.DocumentElement.AppendChild($Doc.ImportNode($Theirs, $true)) }
-        elseif ($Mine -and $Name -eq 'Settings') { [void]$Doc.DocumentElement.RemoveChild($Mine) }
+        elseif ($Mine) { [void]$Doc.DocumentElement.RemoveChild($Mine) }
     }
     foreach ($A in @($Doc.SelectNodes('//@FriendlyName', $Ns))) { $A.Value = ConvertTo-WdacPortablePath $A.Value }
     $Doc.Save($OutXml)
@@ -426,7 +439,7 @@ function Complete-WdacMergedPolicy([System.Xml.XmlDocument]$Doc, [string]$BaseXm
 
 # The checks every harvested policy must pass before it is written. Adds rows to $Results; returns $true when none FAILED.
 #   $Expect = 'Audit' (rules added, Audit Mode ON) or 'Enforce' (same rules as the base, Audit Mode OFF)
-function Test-WdacHarvestOutput($Results, [string]$XmlPath, [string]$BaseXml, [string]$PolicyGuid, [ValidateSet('Audit', 'Enforce')][string]$Expect, [string]$WorkDir) {
+function Test-WdacHarvestOutput($Results, [string]$XmlPath, [string]$BaseXml, [string]$PolicyGuid, [ValidateSet('Audit', 'Enforce')][string]$Expect, [string]$WorkDir, [switch]$Standalone) {
     # Only the rows added by this call decide the return value
     $Before = $Results.Count
     $D = New-Object System.Xml.XmlDocument; $D.Load($XmlPath); $S = $D.SiPolicy
@@ -459,7 +472,9 @@ function Test-WdacHarvestOutput($Results, [string]$XmlPath, [string]$BaseXml, [s
     Add-WdacResult $Results $(if ($Dup.Count -eq 0) { 'OK' } else { 'FAIL' }) "$Name unique rule IDs" $(if ($Dup.Count -eq 0) { 'no rule ID is used twice' } else { "duplicated: $(@($Dup | ForEach-Object { $_.Name }) -join ', ')" })
     $Msgs = Test-WdacPolicySchema $XmlPath
     Add-WdacResult $Results $(if ($Msgs.Count -eq 0) { 'OK' } else { 'FAIL' }) "$Name schema" $(if ($Msgs.Count -eq 0) { 'valid against %windir%\schemas\CodeIntegrity\cipolicy.xsd' } else { "$($Msgs.Count) message(s), e.g. $($Msgs[0])" })
-    foreach ($F in (Get-WdacPortabilityFindings $XmlPath)) { Add-WdacResult $Results $F.Status $F.Check $F.Detail }
+    if (-not $Standalone) {
+        foreach ($F in (Get-WdacPortabilityFindings $XmlPath)) { Add-WdacResult $Results $F.Status $F.Check $F.Detail }
+    }
     # Compile test into the work folder; the .cip is never deployed
     $Cip = Join-Path $WorkDir ([IO.Path]::GetFileNameWithoutExtension($XmlPath) + '-compile-test.cip')
     try { ConvertFrom-CIPolicy -XmlFilePath $XmlPath -BinaryFilePath $Cip -ErrorAction Stop | Out-Null; $Bytes = (Get-Item -LiteralPath $Cip).Length; Add-WdacResult $Results 'OK' "$Name compiles" "ConvertFrom-CIPolicy test: $Bytes bytes (scratch copy, not deployed)" }
@@ -513,10 +528,11 @@ function Backup-WdacFile([string]$Path, [string]$HarvestDir) {
     return $Dest
 }
 
-# The whole harvest decision, without Active Directory: 5_1_GPO_harvest_audit_events.ps1 gathers the inputs ($C) and calls this.
+# Shared harvest decision; the GPO and standalone entry points gather their own activation and window evidence.
 #   $C: Results, Records (3076 + 3089 in the window), MsiRecords, DeviceMap, PolicyGuid, AuditVersion, AuditLabel, AuditGpoName,
 #       AuditXml (the published Audit package's own XML), BaseXml (merge base; normally = AuditXml), Window (ordered hashtable),
 #       Level, Fallback, ExcludedAppPattern, ReportOnly, NoConfirm, SourceDir, HarvestRoot, HarvestDir, WorkerPath, Stamp, Prefix
+#   Standalone also supplies PolicyHash and sets Standalone to require exact event/file identity and review the built rules.
 # Results: Clean (no file left to allow and none a deny rule blocks - writes Base-Enforce.xml from the screened Audit policy,
 # unless -ReportOnly), RulesBuilt (writes Base-Audit-Merged.xml = Audit policy + new rules, to publish as the next Audit
 # version), Gaps (-ReportOnly with files left to allow, or only files a deny rule blocks). Returns the record it saved.
@@ -531,7 +547,7 @@ function Invoke-WdacHarvest([hashtable]$C) {
     $Rec = [ordered]@{
         Stamp = $C.Stamp; Computer = $env:COMPUTERNAME; RanBy = [Security.Principal.WindowsIdentity]::GetCurrent().Name; PowerShell = "$($PSVersionTable.PSVersion) $($PSVersionTable.PSEdition)"
         Result = ''; ReportOnly = [bool]$C.ReportOnly; PolicyGuid = "{$($Guid.ToUpperInvariant())}"
-        AuditPackage = [ordered]@{ Gpo = $C.AuditGpoName; Version = "$($C.AuditVersion)"; PolicyIdLabel = $C.AuditLabel; PolicyXml = $C.AuditXml }
+        AuditPackage = [ordered]@{ Gpo = $C.AuditGpoName; Version = "$($C.AuditVersion)"; PolicyIdLabel = $C.AuditLabel; PolicyXml = $C.AuditXml; PolicyHash = $C.PolicyHash }
         Window = $C.Window; BaseXml = $C.BaseXml; BaseXmlSha256 = $(if ($C.BaseXml) { (Get-FileHash -LiteralPath $C.BaseXml -Algorithm SHA256).Hash })
         Level = $C.Level; Fallback = @($C.Fallback); ExcludedAppPattern = $C.ExcludedAppPattern
         Events = $null; Files = $null; MsiAndScript = $null; Outputs = [ordered]@{}
@@ -540,10 +556,21 @@ function Invoke-WdacHarvest([hashtable]$C) {
     # ------------------------------------------------------------ events of THIS Audit package only
     $All = ConvertFrom-WdacCiEvents $C.Records $C.DeviceMap
     # GUID AND PolicyID label: events of an earlier Audit version of the same GUID, or of other policies, do not count
+    if ($C.Standalone) {
+        $Unattributed = @($All | Where-Object {
+            -not $_.PolicyGuid -or
+            (($_.PolicyGuid -eq $Guid -or $_.PolicyHash -eq $C.PolicyHash) -and
+                ($_.PolicyGuid -ne $Guid -or $_.PolicyId -ne $C.AuditLabel -or $_.PolicyHash -ne $C.PolicyHash))
+        })
+        if ($Unattributed.Count) { throw "STOP: $($Unattributed.Count) audit event(s) cannot be attributed to the active policy revision. Reboot and repeat the application tests." }
+    }
     $Mine = @($All | Where-Object { $_.PolicyGuid -eq $Guid -and $_.PolicyId -eq $C.AuditLabel })
+    if ($C.Standalone -and @($Mine | Where-Object { $_.ScenarioId -notin '0', '1' -or -not $_.File }).Count) {
+        throw 'STOP: at least one Audit event is missing its file or signing scenario; screening cannot be completed.'
+    }
     $Others = @($All | Where-Object { -not ($_.PolicyGuid -eq $Guid -and $_.PolicyId -eq $C.AuditLabel) } | Group-Object { "$($_.PolicyName) $($_.PolicyId)" } | ForEach-Object { "$($_.Name) x$($_.Count)" })
     $Joined = @($Mine | Where-Object { @($_.Signers).Count -gt 0 }).Count
-    Add-WdacResult $R 'OK' 'Audit events' "$($All.Count) x 3076 in the window; $($Mine.Count) raised by $($C.AuditLabel) (the published Audit package), $Joined of them signed (3089 joined by ActivityID)"
+    Add-WdacResult $R 'OK' 'Audit events' "$($All.Count) x 3076 in the window; $($Mine.Count) raised by $($C.AuditLabel), $Joined of them have a signer (3089 joined by ActivityID)"
     if ($Others.Count) { Add-WdacResult $R 'OK' 'Other policies (ignored)' ($Others -join '; ') }
     $Rec.Events = [ordered]@{ InWindow3076 = $All.Count; Matched3076 = $Mine.Count; Signed = $Joined; OtherPolicies = $Others }
     # MSI / script and packaged-app events: counted and listed, no rules
@@ -553,7 +580,7 @@ function Invoke-WdacHarvest([hashtable]$C) {
     else { Add-WdacResult $R 'OK' 'MSI, script and packaged-app events' 'none for this policy in AppLocker/MSI and Script' }
 
     # ------------------------------------------------------------ de-conflict and plan
-    $Plan = Get-WdacHarvestPlan $Mine (Get-WdacDenyIndex $C.BaseXml) $C.ExcludedAppPattern
+    $Plan = Get-WdacHarvestPlan $Mine (Get-WdacDenyIndex $C.BaseXml) $C.ExcludedAppPattern -MatchAuditedFile:([bool]$C.Standalone)
     $Build = @($Plan | Where-Object { $_.Action -in 'FromFile', 'FromEvent' })
     $Denied = @($Plan | Where-Object { $_.Action -eq 'Denied' })
     $Excluded = @($Plan | Where-Object { $_.Action -eq 'Excluded' })
@@ -564,7 +591,7 @@ function Invoke-WdacHarvest([hashtable]$C) {
 
     # Clean: nothing to allow and nothing denied (also with -ReportOnly). Else Gaps with -ReportOnly or when only denied
     # files remain, else RulesBuilt.
-    $Outcome = if ($Build.Count -eq 0 -and $Denied.Count -eq 0) { 'Clean' } elseif ($C.ReportOnly -or $Build.Count -eq 0) { 'Gaps' } else { 'RulesBuilt' }
+    $Outcome = if ($Build.Count -eq 0 -and $Denied.Count -eq 0 -and (-not $C.Standalone -or $Msi.Count -eq 0)) { 'Clean' } elseif ($C.ReportOnly -or $Build.Count -eq 0) { 'Gaps' } else { 'RulesBuilt' }
     if ($Outcome -eq 'RulesBuilt') {
         # ------------------------------------------------------------ review, then build in the work folder
         Write-Host ''
@@ -574,11 +601,13 @@ function Invoke-WdacHarvest([hashtable]$C) {
         [void](Write-WdacHarvestEvidence $Plan $C.HarvestDir "Harvest $($C.Stamp) - proposed (not yet built)")
         $Target = Join-Path $C.SourceDir 'Base-Audit-Merged.xml'
         # Ask before anything is built; N or a non-interactive session without -NoConfirm throws STOP here
-        Confirm-WdacChange -NoConfirm:$C.NoConfirm -Action "write $Target - $($Build.Count) file(s) allowed by new rules ($($C.Level), fallback $(@($C.Fallback) -join ', ')), merged into the Audit v$($C.AuditVersion) policy" -Detail @(
+        if (-not $C.Standalone) {
+            Confirm-WdacChange -NoConfirm:$C.NoConfirm -Action "write $Target - $($Build.Count) file(s) allowed by new rules ($($C.Level), fallback $(@($C.Fallback) -join ', ')), merged into the Audit v$($C.AuditVersion) policy" -Detail @(
             "Merge base: $($C.BaseXml)",
             'Nothing is deployed. Next: 1_GPO_build_packages.ps1 -Mode Audit, 2_GPO_create_gpos.ps1 -Mode Audit, 4_GPO_validate_gpos.ps1 - then reboot, run every app and run this step again.',
             "Review every file above (or $(Join-Path $C.HarvestDir 'harvest-evidence.md')): each one will be ALLOWED once enforced."
-        )
+            )
+        }
         $FromFile = @($Build | Where-Object { $_.Action -eq 'FromFile' })
         $Merged = Join-Path $Work 'merged.xml'
         $EventsXml = ''
@@ -601,7 +630,15 @@ function Invoke-WdacHarvest([hashtable]$C) {
         $Doc = New-Object System.Xml.XmlDocument; $Doc.Load($Merged)
         $FromEvent = @($Build | Where-Object { $_.Action -eq 'FromEvent' })
         $Added = Add-WdacEventHashRules $Doc $FromEvent
-        foreach ($It in $FromEvent) { $It.Level = 'Hash (event)'; $It.Rules = [int]$Added[$It.Key]; if (-not $It.Rules -and -not $It.Note) { $It.Note = 'already allowed by a hash rule in this scenario' } }
+        foreach ($It in $FromEvent) {
+            $It.Level = 'Hash (event)'
+            $It.Rules = [int]$Added[$It.Key]
+            if ($C.Standalone -and ($It.MissingEventHash -or -not $It.Rules)) {
+                $It.Action = 'Unresolved'
+                $It.Note = 'Missing a usable Authenticode hash for an audited file, or the hash is already covered but still audits.'
+            }
+            elseif (-not $It.Rules -and -not $It.Note) { $It.Note = 'already allowed by a hash rule in this scenario' }
+        }
         $Out = Join-Path $Work 'Base-Audit-Merged.xml'
         Complete-WdacMergedPolicy $Doc $C.BaseXml $Out
         # Name <prefix>-Audit and ID label HARVEST-<stamp>; the policy GUID is not changed
@@ -610,19 +647,49 @@ function Invoke-WdacHarvest([hashtable]$C) {
         foreach ($It in $Empty) { Add-WdacResult $R 'WARN' 'No rule built' "$($It.Display): $($It.Note)" }
         # Proof that no new ConfigCI rule names an excluded app: the rules XML must not match -ExcludedAppPattern
         if ($C.ExcludedAppPattern -and $EventsXml) {
-            $Hit = (Get-Content -LiteralPath $EventsXml -Raw) -match $C.ExcludedAppPattern
+            $Hit = [IO.File]::ReadAllText($EventsXml) -match $C.ExcludedAppPattern
             Add-WdacResult $R $(if ($Hit) { 'FAIL' } else { 'OK' }) 'Excluded app absent' $(if ($Hit) { "the new rules match -ExcludedAppPattern '$($C.ExcludedAppPattern)'" } else { "no new rule matches '$($C.ExcludedAppPattern)'" })
+        }
+        $PublisherSigners = @()
+        if ($C.Standalone -and $EventsXml) {
+            $EventDoc = New-Object System.Xml.XmlDocument; $EventDoc.Load($EventsXml)
+            $Ns = New-Object System.Xml.XmlNamespaceManager $EventDoc.NameTable; $Ns.AddNamespace('s', $WdacSiNs)
+            $PublisherSigners = @($EventDoc.SelectNodes('/s:SiPolicy/s:Signers/s:Signer[not(s:FileAttribRef)]', $Ns))
+            if ($PublisherSigners.Count -and ($C.Fallback -notcontains 'Publisher' -or
+                @($PublisherSigners | Where-Object { -not $_.CertPublisher.Value -or -not $_.CertRoot.Value }).Count)) {
+                Add-WdacResult $R 'FAIL' 'Signer scope' 'ConfigCI produced an unapproved or unsupported signer-only rule.'
+            }
         }
         $Rec.Files.RulesAdded = (@($Build | ForEach-Object { [int]$_.Rules }) | Measure-Object -Sum).Sum
         foreach ($It in $Build) { Add-WdacResult $R $(if (@($It.Flags | Where-Object { $_ -in 'unsigned', 'not on disk', 'temporary or download folder', 'changed since the event' }).Count) { 'WARN' } else { 'OK' }) "Rule: $($It.Level)" "$($It.Display) [$(@($It.Scenarios) -join ',')] $(if ($It.Publisher) { $It.Publisher } else { 'unsigned' })$(if (@($It.Flags).Count) { ' - ' + (@($It.Flags) -join '; ') })$(if ($It.Note) { ' - ' + $It.Note })" }
         $Ev = Write-WdacHarvestEvidence $Plan $C.HarvestDir "Harvest $($C.Stamp) - Audit v$($C.AuditVersion) ($($C.AuditLabel))"
         $Rec.Outputs.EvidenceCsv = $Ev.Csv; $Rec.Outputs.EvidenceMd = $Ev.Md
         # Gate: a FAIL from the checks, or any FAIL row earlier in this run, stops before the Source folder is touched
-        if (-not (Test-WdacHarvestOutput $R $Out $C.BaseXml $Guid 'Audit' $Work) -or @($R | Where-Object { $_.Status -eq 'FAIL' }).Count) { throw 'STOP: the merged policy failed the checks above. Nothing was written to the Source folder.' }
-        $Bak = Backup-WdacFile $Target $C.HarvestDir
-        Copy-Item -LiteralPath $Out -Destination $Target -Force -ErrorAction Stop
-        $Rec.Outputs.AuditMergedXml = $Target; $Rec.Outputs.AuditMergedSha256 = (Get-FileHash -LiteralPath $Target -Algorithm SHA256).Hash
-        Add-WdacResult $R 'OK' 'Written' "$Target (SHA-256 $($Rec.Outputs.AuditMergedSha256)) - $($Rec.Files.RulesAdded) rule(s) for $($Build.Count) file(s)$(if ($Bak) { "; previous copy kept as $Bak" })"
+        if (-not (Test-WdacHarvestOutput $R $Out $C.BaseXml $Guid 'Audit' $Work -Standalone:([bool]$C.Standalone)) -or @($R | Where-Object { $_.Status -eq 'FAIL' }).Count) { throw 'STOP: the merged policy failed the checks above. Nothing was written to the Source folder.' }
+        if ($C.Standalone) {
+            $Unresolved = @($Build | Where-Object { $_.Action -eq 'Unresolved' -or $_.Rules -le 0 })
+            if ($Unresolved.Count) {
+                foreach ($It in $Unresolved) { Add-WdacResult $R 'WARN' 'Unresolved' "$($It.Display): $($It.Note)" }
+                $Outcome = 'Gaps'
+            }
+            else {
+                $Build | Select-Object Display, Level, Publisher, Issuer, Note | Format-Table -Wrap | Out-String -Width 220 | Write-Host
+                foreach ($Signer in $PublisherSigners) {
+                    Write-Warning "Broad Publisher rule: $($Signer.CertPublisher.Value), issuing certificate TBS $($Signer.CertRoot.Value)"
+                }
+                Confirm-WdacChange -NoConfirm:$C.NoConfirm -Action "stage $Target with the reviewed rules above" -Detail @(
+                    "Review the evidence, including any Publisher rule (it trusts more than the observed file): $($Ev.Md)",
+                    $(if ($PublisherSigners.Count) { "Exact signer rules: $EventsXml" }),
+                    'Nothing is deployed. Deploy the next Audit version separately, reboot, and screen again.'
+                )
+            }
+        }
+        if ($Outcome -eq 'RulesBuilt') {
+            $Bak = Backup-WdacFile $Target $C.HarvestDir
+            Copy-Item -LiteralPath $Out -Destination $Target -Force -ErrorAction Stop
+            $Rec.Outputs.AuditMergedXml = $Target; $Rec.Outputs.AuditMergedSha256 = (Get-FileHash -LiteralPath $Target -Algorithm SHA256).Hash
+            Add-WdacResult $R 'OK' 'Written' "$Target (SHA-256 $($Rec.Outputs.AuditMergedSha256)) - $($Rec.Files.RulesAdded) rule(s) for $($Build.Count) file(s)$(if ($Bak) { "; previous copy kept as $Bak" })"
+        }
     }
     else {
         # Clean or Gaps: evidence only, plus a 'Would allow' row per file a rule would be built for
@@ -637,7 +704,7 @@ function Invoke-WdacHarvest([hashtable]$C) {
         $Target = Join-Path $C.SourceDir 'Base-Enforce.xml'
         Confirm-WdacChange -NoConfirm:$C.NoConfirm -Action "write $Target - the screened Audit v$($C.AuditVersion) policy with Audit Mode OFF" -Detail @(
             "No 3076 event of $($C.AuditLabel) is left to allow in the window ($($C.Window.Start)).",
-            'Nothing is deployed. Next: 1_GPO_build_packages.ps1 -Mode Enforce, 2_GPO_create_gpos.ps1 -Mode Enforce, 4_GPO_validate_gpos.ps1, 3_GPO_set_mode.ps1 -Mode Enforce.'
+            $(if ($C.Standalone) { 'Nothing is deployed. Use -Mode Enforce to review and deploy.' } else { 'Nothing is deployed. Next: 1_GPO_build_packages.ps1 -Mode Enforce, 2_GPO_create_gpos.ps1 -Mode Enforce, 4_GPO_validate_gpos.ps1, 3_GPO_set_mode.ps1 -Mode Enforce.' })
         )
         # Option 3 (Enabled:Audit Mode) removed; name <prefix>-Enforce and ID label SCREENED-AUDIT-<version>
         $Out = Join-Path $Work 'Base-Enforce.xml'
@@ -645,7 +712,7 @@ function Invoke-WdacHarvest([hashtable]$C) {
         Set-RuleOption -FilePath $Out -Option 3 -Delete -ErrorAction Stop
         Set-CIPolicyIdInfo -FilePath $Out -PolicyName "$($C.Prefix)-Enforce" -PolicyId "SCREENED-AUDIT-$($C.AuditVersion)" -ErrorAction Stop | Out-Null
         # Gate against the Audit XML itself: the same rules and options, Audit Mode OFF
-        if (-not (Test-WdacHarvestOutput $R $Out $C.AuditXml $Guid 'Enforce' $Work)) { throw 'STOP: the enforce policy failed the checks above. Nothing was written to the Source folder.' }
+        if (-not (Test-WdacHarvestOutput $R $Out $C.AuditXml $Guid 'Enforce' $Work -Standalone:([bool]$C.Standalone))) { throw 'STOP: the enforce policy failed the checks above. Nothing was written to the Source folder.' }
         $Bak = Backup-WdacFile $Target $C.HarvestDir
         Copy-Item -LiteralPath $Out -Destination $Target -Force -ErrorAction Stop
         $Rec.Outputs.EnforceXml = $Target; $Rec.Outputs.EnforceSha256 = (Get-FileHash -LiteralPath $Target -Algorithm SHA256).Hash
@@ -659,7 +726,7 @@ function Invoke-WdacHarvest([hashtable]$C) {
     Add-WdacResult $R $(if ($Outcome -eq 'Gaps') { 'WARN' } else { 'OK' }) 'Result' $(switch ($Outcome) {
         'Clean' { "CLEAN: Audit v$($C.AuditVersion) logged nothing left to allow$(if ($C.ReportOnly) { ' (-ReportOnly: Base-Enforce.xml not written)' }). Record: $(Join-Path $C.HarvestDir 'harvest.json')" }
         'RulesBuilt' { "RULES BUILT for $($Build.Count) file(s). Publish them as the next Audit version and screen again. Record: $(Join-Path $C.HarvestDir 'harvest.json')" }
-        'Gaps' { "$($Build.Count) file(s) to allow, $($Denied.Count) blocked by a deny rule$(if ($C.ReportOnly) { ' (-ReportOnly: nothing written)' }). Record: $(Join-Path $C.HarvestDir 'harvest.json')" }
+        'Gaps' { "GAPS: $($Build.Count) file(s) to allow, $($Denied.Count) blocked by a deny rule, $($Msi.Count) MSI/script/packaged-app events$(if ($C.ReportOnly) { ' (-ReportOnly: nothing written)' }). Record: $(Join-Path $C.HarvestDir 'harvest.json')" }
     })
     return $Rec
 }

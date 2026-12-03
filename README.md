@@ -17,9 +17,9 @@ Lock down Windows 11 Privileged Access Workstations (PAWs) with an **enforced Ap
 |---|---|---|
 | **Use it for** | One PAW, a lab device, or devices outside Active Directory | Every PAW in an OU of a domain; several enclaves (domains) from one policy |
 | **Who deploys the policy** | You, on the device: the scripts run `CiTool.exe` | The device itself: a GPO startup script and scheduled task run `Deploy-WDACPolicy.ps1` as SYSTEM, which verifies the package hash and runs `CiTool.exe` |
-| **How the allow list is built** | Audit → the App Control Policy Wizard converts the audit events (3076) → scripts sanitize, merge and screen them | Audit → `5_1` screens the reference PAW's audit events into rules, round after round, until nothing is left to allow (no Wizard) |
-| **Starting policy** | A Wizard-built `Base-Audit.xml`, or the shared kit in [`policy/`](policy/) | The shared kit in [`policy/`](policy/) |
-| **You need** | Admin rights on the device; PowerShell 7 or Windows PowerShell 5.1; the App Control Policy Wizard | A reference PAW in the target OU; RSAT Group Policy + Active Directory; GPO create and link rights |
+| **How the allow list is built** | Audit → the local harvester turns 3076 and correlated 3089 events into reviewed rules → repeat Audit until CLEAN | Audit → `5_1` screens the reference PAW's audit events into rules, round after round, until nothing is left to allow (no Wizard) |
+| **Starting policy** | The shared kit in [`policy/`](policy/), or an existing standalone Audit baseline | The shared kit in [`policy/`](policy/) |
+| **You need** | Admin rights on the device; PowerShell 7 or Windows PowerShell 5.1; Windows ConfigCI and CiTool (no Wizard or RSAT) | A reference PAW in the target OU; RSAT Group Policy + Active Directory; GPO create and link rights |
 | **Mode switch** | Scripts deploy the Audit, then the Enforce policy | Two GPOs (Audit, Enforce) linked to the OU, one link enabled at a time |
 | **Undo** | Back to Audit, remove the policy, or restore a checkpoint | Publish a new package (devices never downgrade), or `6_GPO_rollback.ps1` |
 | **Guide** | [standalone/README.md](standalone/README.md) | [gpo/README.md](gpo/README.md) · step-by-step [HTML how-to](gpo/docs/WDAC-GPO-Audit-to-Enforce-HowTo.html) |
@@ -28,43 +28,43 @@ Both paths end with the same proof: [`7_DISA_STIG_CHECK.ps1`](gpo/scripts/7_DISA
 
 ### Standalone at a glance
 
-![Standalone workflow on one PAW: prepare the device and deploy an audit-mode baseline, run every application, convert the audit events into allow rules with the Wizard, merge and screen them, then enforce and verify the STIG result](standalone/images/WDAC-Config-Workflow.png)
-
 ```powershell
-# elevated, on the PAW, in PowerShell 7 or Windows PowerShell 5.1; scripts from standalone\scripts
+# Run one step at a time in an elevated console, from standalone\scripts.
 .\0_pre-flight.ps1                       # prepare the device, record its starting state
-#   Wizard (or the kit in policy\) -> C:\WDAC\Source\Base-Audit.xml
+#   verify and copy the kit to C:\WDAC\Source; check FilePath allow-rule ACLs
 .\0_1_validate_base_policy.ps1           # check and fix the baseline, prove it compiles
 .\1_compile_and_deploy.ps1               # deploy the Audit baseline
-.\2_audit_policy_activation.ps1          # it is active: UMCI 1, Event 3099
 #   reboot, run every application
-.\3_capture_ciaudit_events.ps1           # export the audit events
-#   Wizard: events -> C:\WDAC\Source\Events-Allow.xml
-.\3_1_validate_winevent_rules.ps1        # sanitize the event rules
-.\4_merge_audit_base_and_events_policies.ps1   # merge, deploy, start screening
-#   reboot, run every application again
-.\5_audit_merged_events.ps1              # 0 new events -> Base-Enforce.xml
-#   Wizard: Audit Mode OFF in Base-Enforce.xml
-.\6_enforce_policy.ps1                   # enforce
+.\3_2_harvest_audit_policy.ps1 -ReportOnly       # inspect candidates; no policy staged
+.\3_2_harvest_audit_policy.ps1                  # review generated rules; stage XML only
+.\3_2_harvest_audit_policy.ps1 -Mode DeployAudit # only on RULES BUILT; reboot, test, re-harvest
+.\3_2_harvest_audit_policy.ps1 -Mode Enforce     # only after a CLEAN harvest
 .\7_DISA_STIG_CHECK.ps1                  # 2 / 2
 .\8_validate_multipolicy_layout.ps1      # .cip layout, CiTool, Event 3099
 ```
 
-The full sequence, with every Wizard screen, is in [standalone/README.md §4](standalone/README.md#4-scripts-at-a-glance--run-order).
+See the [Wizard-free standalone runbook](standalone/README.md#wizard-free-standalone-run) for setup, rule selection and safeguards.
 
 ### GPO at a glance
 
 ![GPO deployment: the reference PAW builds one package at a time from the shared policy kit and publishes it to the Audit or the Enforce GPO; endpoints in the OU deploy it themselves as SYSTEM; the reference PAW screens its audit events with 5_1 until clean, and only then is the Enforce package built from the same rules](gpo/images/WDAC-GPO-Architecture.png)
 
 ```powershell
-# elevated, on the reference PAW in the target OU; scripts from gpo\scripts, kit from policy\
+# Run one step at a time, elevated, on the reference PAW in the target OU.
 .\0_GPO_pre-flight.ps1
-.\1_GPO_build_packages.ps1 -Mode Audit; .\2_GPO_create_gpos.ps1 -Mode Audit; .\4_GPO_validate_gpos.ps1 -Mode Audit
-.\3_GPO_set_mode.ps1 -Mode Audit -GpUpdate; .\5_GPO_validate_endpoint.ps1
+#   resolve FilePath write-access warnings before publishing
+.\1_GPO_build_packages.ps1 -Mode Audit
+.\2_GPO_create_gpos.ps1 -Mode Audit
+.\4_GPO_validate_gpos.ps1 -Mode Audit
+.\3_GPO_set_mode.ps1 -Mode Audit -GpUpdate
+.\5_GPO_validate_endpoint.ps1
 #   reboot, use every application, then (repeat the Audit round until CLEAN):
 .\5_1_GPO_harvest_audit_events.ps1
-.\1_GPO_build_packages.ps1 -Mode Enforce; .\2_GPO_create_gpos.ps1 -Mode Enforce; .\4_GPO_validate_gpos.ps1
-.\3_GPO_set_mode.ps1 -Mode Enforce -GpUpdate; .\5_GPO_validate_endpoint.ps1 -BlockTestPattern 'wsl\.exe'
+.\1_GPO_build_packages.ps1 -Mode Enforce
+.\2_GPO_create_gpos.ps1 -Mode Enforce
+.\4_GPO_validate_gpos.ps1
+.\3_GPO_set_mode.ps1 -Mode Enforce -GpUpdate
+.\5_GPO_validate_endpoint.ps1 -BlockTestPattern 'wsl\.exe'
 .\7_DISA_STIG_CHECK.ps1            # on each PAW: 2 / 2
 ```
 
@@ -78,31 +78,32 @@ The run order, every check and its expected output are in [gpo/README.md §4](gp
 README.md        <- you are here: what this is and which path to take
 policy/          <- the shared policy kit: Base-Audit.xml, PolicyGuid.txt, SHA256SUMS.txt
 standalone/      <- one device, no GPO
-  README.md          the standalone guide (scripts + App Control Policy Wizard)
+  README.md          the standalone guide (PowerShell harvester and legacy manual walkthrough)
   WDAC-POLICY-REBASE.md  rebuild a device's baseline without the Microsoft block lists
   scripts/           the scripts, 0_ ... 8_ plus helpers (PowerShell 7 or Windows PowerShell 5.1)
+  tests/             standalone harvest and screening tests (no deployment)
   images/            workflow diagrams (SVG source + PNG)
 gpo/             <- Group Policy: Audit -> screen -> Enforce for an OU
   README.md          the GPO guide (architecture, every check, troubleshooting)
   docs/              step-by-step HTML how-to with a sign-off checklist
   scripts/           steps 0 - 7 and 5_1, the endpoint script, settings and helpers
-  tests/             tests that change nothing (simulated domains, recorded events)
+  tests/             simulated domains and audit events (no live policy changes)
   images/            architecture and screening diagrams (SVG source + PNG)
 docs/            <- reference: diagnostics, resetting a policy, a Node.js install runbook
 lab/             <- lab helpers: Hyper-V Windows 11 VM template, domain join script
 archive/         <- superseded material, kept for reference (see archive/README.md)
 ```
 
-Files shared by both paths are **byte-identical copies**: `7_DISA_STIG_CHECK.ps1`, `WDAC-Confirm.ps1` and `WDAC-Version.ps1` in `standalone/scripts` and `gpo/scripts`. The GPO portability test fails if they drift apart.
+Both paths use the same event parser, policy checks and ConfigCI worker under `gpo/scripts`; the standalone harvester does not load GPO modules. `7_DISA_STIG_CHECK.ps1`, `WDAC-Confirm.ps1` and `WDAC-Version.ps1` are **byte-identical copies** in the two script folders. The GPO portability test fails if those copies drift apart.
 
 ## The Policy Kit
 
-[`policy/`](policy/) holds the base policy both paths can start from: Microsoft's recommended driver and user-mode block rules, the allow rules for the shared tooling, Audit Mode ON, one policy GUID (`{352CC1A2-5D94-4B47-890E-122AB8C73BAF}`) and its SHA-256 hashes. It names no domain, OU, computer or user, so one kit serves every enclave whose PAWs come from the same image. Copy it to `C:\WDAC\Source` on the device that builds the policy; [policy/README.md](policy/README.md) shows how to check the hashes. **Option 18** (*Disabled:Runtime FilePath Rule Protection*) is ON in the kit on purpose: every FilePath rule folder must then be admin-only in the image ([GPO README §3.2](gpo/README.md#32-one-policy-kit-four-enclaves)).
+[`policy/`](policy/) holds the base policy both paths can start from: Microsoft's recommended driver and user-mode block rules, the allow rules for shared tooling, Audit Mode ON, one policy GUID (`{352CC1A2-5D94-4B47-890E-122AB8C73BAF}`), and SHA-256 checksums. Copy the kit to `C:\WDAC\Source` on the device that builds the policy and verify the checksums as shown in [the kit README](policy/README.md). **Both workflows enable option 18 by default** (`Disabled:Runtime FilePath Rule Protection`). This disables the runtime ACL check for FilePath rules; verify that only trusted administrators can write to any allowed path before rollout ([GPO README §3.2](gpo/README.md#32-one-policy-kit-four-enclaves)).
 
 ## Proven
 
 - **GPO path:** on the lab reference PAW on 2026-12-02: Audit → screening → CLEAN → Enforce in place, known block (`wsl.exe`) blocked, STIG `2 / 2` ([gpo/README.md §13](gpo/README.md#13-proving-it)). Its tests pass in Windows PowerShell 5.1 and PowerShell 7 without changing the computer.
-- **Standalone path:** walked through end to end in the lab in October 2026 (record in [archive/evidence-2026-10](archive/evidence-2026-10/)).
+- **Standalone path:** the legacy Wizard flow was exercised in the lab in October 2026 ([archived evidence](archive/evidence-2026-10/)). The [Wizard-free tests](standalone/tests/Test-WdacStandaloneHarvest.ps1) use real ConfigCI compilation with simulated activation and audit events; they do not deploy a policy.
 
 ## More
 

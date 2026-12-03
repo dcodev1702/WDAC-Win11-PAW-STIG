@@ -146,9 +146,9 @@ try {
         Add-WdacResult $R $(if ($Opts -contains 'Enabled:Managed Installer') { 'OK' } else { 'WARN' }) 'Option 13 Managed Installer' $(if ($Opts -contains 'Enabled:Managed Installer') { 'ON (MECM / Intune)' } else { 'OFF' })
         # The packages go to every device in the OU, and the same policy may serve other domains: nothing may name a user profile
         foreach ($F in (Get-WdacPortabilityFindings $AuditXml)) { Add-WdacResult $R $F.Status $F.Check $F.Detail }
-        # FilePath rule folders, checked on this device (built from the same image as the endpoints); option 18 decides what a
-        # user-writable folder means (rule ignored, or rule honored for anyone who can write there)
-        Add-WdacFolderCheckResults $R (& $WdacFilePathFolderCheck (Get-WdacFilePathRules $AuditXml)) 'This device' -ProtectionOff:(Test-WdacFilePathProtectionOff $Opts)
+        $Has18 = Test-WdacFilePathProtectionOff $Opts
+        Add-WdacResult $R $(if ($Has18) { 'OK' } else { 'WARN' }) 'Option 18' $(if ($Has18) { 'ON in the source and packages' } else { 'OFF in the source; step 1 enables it in the packages' })
+        Add-WdacFolderCheckResults $R (& $WdacFilePathFolderCheck (Get-WdacFilePathRules $AuditXml)) 'This device' -ProtectionOff
 
         # Files 5_1 writes (per enclave): report them, they are not needed yet
         foreach ($Name in 'Base-Audit-Merged.xml', 'Base-Enforce.xml') {

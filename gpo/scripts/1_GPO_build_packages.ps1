@@ -29,13 +29,13 @@
       published Audit version, or the build stops.
 
     Gate (before anything is compiled)
-      The copy of the source gets option 3 (Enabled:Audit Mode) set for Audit or removed for Enforce, the name
-      <PolicyNamePrefix>-<Mode>, the PolicyID label GPO-<MODE>-<version> and the version. Then: the GUID must equal
-      PolicyGuid.txt as a base policy; the options may differ from the source only by Audit Mode (and an Enforce package's
-      options must equal the published Audit's minus Audit Mode); EKUs, FileRules, Signers, SigningScenarios,
+      The copy of the source gets option 18 enabled and option 3 (Enabled:Audit Mode) set for Audit or removed for Enforce,
+      plus the name <PolicyNamePrefix>-<Mode>, the PolicyID label GPO-<MODE>-<version> and the version. Then: the GUID must equal
+      PolicyGuid.txt as a base policy; other source options must stay unchanged, and an Enforce package's options must equal
+      the published Audit's minus Audit Mode; EKUs, FileRules, Signers, SigningScenarios,
       UpdatePolicySigners and CiSigners must be identical to the source; and neither the policy nor any -SupplementalXml
-      may name a user profile (portability: the package can serve any OU and domain). Option 18 is kept as the source
-      has it; a row says what it means for the FilePath rules. Any FAIL stops with nothing compiled.
+      may name a user profile (portability: the package can serve any OU and domain). A row explains what option 18
+      means for the FilePath rules. Any FAIL stops with nothing compiled.
 
     Output in <GpoRoot>\Packages\<stamp>\
       <Mode>\  {PolicyGUID}.cip (+ one .cip per supplemental), manifest.json and a copy of Deploy-WDACPolicy.ps1.
@@ -180,6 +180,9 @@ try {
         if (-not $Pub['Audit']) { $Problems.Add("No Audit package is published in '$($Cfg.AuditGpoName)'$(if ($Cfg.PublishedError) { " (the GPOs could not be read: $($Cfg.PublishedError))" }): the rules were never run in Audit on the endpoints.") }
         elseif ($Pub['Audit'].Guid -ine $Guid) { $Problems.Add("The published Audit package is policy $($Pub['Audit'].Guid), not $Guid.") }
         else {
+            if (-not (Test-WdacFilePathProtectionOff @($Pub['Audit'].Manifest.Options))) {
+                throw 'STOP: the published Audit package lacks option 18. Build, publish, and screen a new Audit package before enforcing.'
+            }
             $AuditCheck.PublishedAudit = "v$($Pub['Audit'].Version)"
             $H = Get-WdacLatestHarvest $Cfg
             if (-not $H) { $Problems.Add("Audit v$($Pub['Audit'].Version) was never screened: no harvest record in $($Cfg.HarvestRoot). Run 5_1_GPO_harvest_audit_events.ps1 until it reports CLEAN.") }
@@ -227,22 +230,24 @@ try {
     $Label = "GPO-$($Mode.ToUpper())-$Version"
     Copy-Item -LiteralPath $Src -Destination (Join-Path $Work ("source_{0}_v{1}.xml" -f [IO.Path]::GetFileNameWithoutExtension($Src), $SrcDoc.SiPolicy.VersionEx)) -Force -ErrorAction Stop
     Copy-Item -LiteralPath $Src -Destination $Xml -Force -ErrorAction Stop
-    # Only the copy is changed: option 3 (Audit Mode) on or off, then name, PolicyID label and version; the source stays as is
+    # Normalize the package copy, leaving the source unchanged.
     if ($Mode -eq 'Audit') { Set-RuleOption -FilePath $Xml -Option 3 -ErrorAction Stop } else { Set-RuleOption -FilePath $Xml -Option 3 -Delete -ErrorAction Stop }
+    if (-not (Test-WdacFilePathProtectionOff @($SrcDoc.SiPolicy.Rules.Rule.Option))) {
+        Set-RuleOption -FilePath $Xml -Option 18 -ErrorAction Stop
+    }
     Set-CIPolicyIdInfo -FilePath $Xml -PolicyName "$($Cfg.PolicyNamePrefix)-$Mode" -PolicyId $Label -ErrorAction Stop | Out-Null
     Set-CIPolicyVersion -FilePath $Xml -Version $Version -ErrorAction Stop
 
-    # ---------------------------------------------------------------- gate: same GUID, only Audit Mode differs from the source, same rules
+    # ---------------------------------------------------------------- gate: same GUID and rules; only the two controlled options may differ
     $D = New-Object System.Xml.XmlDocument; $D.Load($Xml); $S = $D.SiPolicy
     $Ok = ($S.PolicyID -ieq $Guid -and $S.BasePolicyID -ieq $Guid -and $S.PolicyType -eq 'Base Policy')
     Add-WdacResult $R $(if ($Ok) { 'OK' } else { 'FAIL' }) "$Mode GUID" "$($S.PolicyID) / base $($S.BasePolicyID) / $($S.PolicyType) / v$($S.VersionEx) - PolicyGuid.txt $Guid"
-    # Options without Audit Mode must be the same set in source and package; @() keeps one or no item an array
     $OS = @($SrcDoc.SiPolicy.Rules.Rule.Option | Where-Object { $_ -and $_ -ne 'Enabled:Audit Mode' }); $OB = @($S.Rules.Rule.Option | Where-Object { $_ -and $_ -ne 'Enabled:Audit Mode' })
+    if ($OS -notcontains $WdacOption18) { $OS += $WdacOption18 }
     $Diff = @(@($OS | Where-Object { $OB -notcontains $_ }) + @($OB | Where-Object { $OS -notcontains $_ }))
     $AuditOn = @($S.Rules.Rule.Option) -contains 'Enabled:Audit Mode'
     $OptOk = ($Diff.Count -eq 0 -and $AuditOn -eq ($Mode -eq 'Audit'))
-    Add-WdacResult $R $(if ($OptOk) { 'OK' } else { 'FAIL' }) 'Options' "Audit Mode $(if ($AuditOn) { 'ON' } else { 'OFF' }); other options as in the source$(if ($Diff) { ' EXCEPT: ' + ($Diff -join ', ') }): $(($OB | Sort-Object) -join ', ')"
-    # Option 18 is kept exactly as the source has it; say what it means for the FilePath rules (0 and 5 check their folders)
+    Add-WdacResult $R $(if ($OptOk) { 'OK' } else { 'FAIL' }) 'Options' "Audit Mode $(if ($AuditOn) { 'ON' } else { 'OFF' }); expected source options with option 18 ON$(if ($Diff) { ' (difference: ' + ($Diff -join ', ') + ')' }): $(($OB | Sort-Object) -join ', ')"
     $PathRules = Get-WdacFilePathRules $Xml
     $ProtectionOff = Test-WdacFilePathProtectionOff @($S.Rules.Rule.Option)
     Add-WdacResult $R 'OK' 'FilePath rules' "$($PathRules.Count) FilePath allow rule(s); $(if ($ProtectionOff) { "option 18 ($WdacOption18) is in the policy: Windows honors them on ANY folder, so every rule folder must be admin-only (0_GPO_pre-flight.ps1 and 5_GPO_validate_endpoint.ps1 check the ACLs)" } else { 'runtime FilePath rule protection is ON: Windows only honors them on admin-only folders' })"

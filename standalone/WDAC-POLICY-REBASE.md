@@ -420,5 +420,5 @@ What Microsoft documents about replacing a policy **in place**, which is how Rou
 - [Essential Eight application control](https://learn.microsoft.com/compliance/anz/e8-app-control)
 
 **This repository**
-- [README.md](README.md): the multi-policy STIG guide (scripts + Wizard, no GPO)
+- [README.md](README.md): the standalone STIG guide, with a Wizard-free harvester and the legacy manual steps used by this rebase runbook
 - [../gpo/README.md](../gpo/README.md): the multi-policy GPO deployment guide

@@ -10,8 +10,8 @@
     1. Uses the newest C:\WDAC\Source\Base-Enforce*.xml (a Wizard save such as Base-Enforce_v10.0.0.0.xml, or the
        timestamped copy from script 5) and copies it over Base-Enforce.xml. The Base-Enforce.xml it replaces is kept first
        as C:\WDAC\Compiled\PAW-WDAC-Enforced_v<its version>.xml (unless that file exists).
-    2. Turns options 0, 2, 6, 9, 10, 11, 13, 16, 17 ON and options 3 (Audit Mode), 14, 15, 19, 20 OFF. Option 18
-       (Disabled:Runtime FilePath Rule Protection) is kept when the screened audit policy has it, removed otherwise.
+    2. Requires option 18 in the screened Audit policy. Turns options 0, 2, 6, 9, 10, 11, 13, 16, 17, 18 ON and
+       options 3 (Audit Mode), 14, 15, 19, 20 OFF.
     3. Stamps PolicyName PAW-WDAC-Enforced, PolicyId label PAW-ENFORCED-v3 and the next date-based version (YYYY.MM.DD.N,
        from WDAC-Version.ps1), higher than every known version. The PolicyID GUID is never reset.
     4. Gate, against the screened C:\WDAC\Source\Base-Audit-Merged.xml: no uncompilable FileAttrib rule; PolicyID equal to
@@ -91,6 +91,16 @@ if (-not (Get-Module ConfigCI)) { if ($PSVersionTable.PSEdition -eq 'Core') { Im
 # The one PolicyID GUID for every revision, saved by 1_compile_and_deploy.ps1; the gate below requires the same GUID
 $PolicyGuid = (Get-Content -LiteralPath 'C:\WDAC\Source\PolicyGuid.txt' -Raw -ErrorAction Stop).Trim()
 
+# Require option 18 to have been tested in Audit before changing the enforcement candidate.
+$AuditXml = 'C:\WDAC\Source\Base-Audit-Merged.xml'
+if (-not (Test-Path -LiteralPath $AuditXml)) { throw "STOP: $AuditXml not found. Run 4_merge_audit_base_and_events_policies.ps1 and screen its Audit revision first." }
+$AuditDoc = New-Object System.Xml.XmlDocument
+$AuditDoc.Load($AuditXml)
+$AuditOptions = @($AuditDoc.SiPolicy.Rules.Rule.Option)
+if ($AuditOptions -notcontains 'Disabled:Runtime FilePath Rule Protection') {
+    throw 'STOP: the screened Audit policy lacks option 18. Deploy and screen a new Audit revision with option 18 before enforcing.'
+}
+
 # If the Wizard wrote a version-suffixed file (e.g., Base-Enforce_v*.xml), normalize it to Base-Enforce.xml
 # (the same applies to script 5's Base-Enforce_<timestamp>.xml: the newest Base-Enforce*.xml by LastWriteTime wins)
 $LatestEnforceXml = Get-ChildItem -Path 'C:\WDAC\Source' -Filter 'Base-Enforce*.xml' |
@@ -109,25 +119,15 @@ if ($LatestEnforceXml.FullName -ne $EnforceXml) {
     Copy-Item -LiteralPath $LatestEnforceXml.FullName -Destination $EnforceXml -Force -ErrorAction Stop
 }
 
-# The screened audit policy is the reference: enforcing must turn Audit Mode off and nothing else
-$AuditXml = 'C:\WDAC\Source\Base-Audit-Merged.xml'
-if (-not (Test-Path -LiteralPath $AuditXml)) { throw "STOP: $AuditXml not found. It is the reference that proves Audit Mode is the only option being turned off. Run 4_merge_audit_base_and_events_policies.ps1 first." }
-# XmlDocument.Load, not Get-Content: see the encoding note under 3. below
-$AuditDoc = New-Object System.Xml.XmlDocument
-$AuditDoc.Load($AuditXml)
-$AuditOptions = @($AuditDoc.SiPolicy.Rules.Rule.Option)
-
 # 1. Guarantee Enforce Mode options (Audit Mode OFF, Boot Audit ON, Supplemental ON, UMCI ON, Script Enforcement Disabled)
 #    ON:  0 UMCI, 2 WHQL, 6 Unsigned System Integrity Policy, 9 Advanced Boot Options Menu, 10 Boot Audit On Failure,
-#         11 Disabled:Script Enforcement, 13 Managed Installer, 16 Update Policy No Reboot, 17 Allow Supplemental Policies
-#    OFF: 3 Audit Mode, 14 ISG, 15 Invalidate EAs on Reboot, 19 Dynamic Code Security, 20 Revoked Expired As Unsigned;
-#         18 Disabled:Runtime FilePath Rule Protection only when the screened audit policy doesn't have it (the gate below
-#         requires every screened option except Audit Mode to stay)
-foreach ($OptOn in @(0, 2, 6, 9, 10, 11, 13, 16, 17)) {
+#         11 Disabled:Script Enforcement, 13 Managed Installer, 16 Update Policy No Reboot, 17 Allow Supplemental Policies,
+#         18 Disabled:Runtime FilePath Rule Protection
+#    OFF: 3 Audit Mode, 14 ISG, 15 Invalidate EAs on Reboot, 19 Dynamic Code Security, 20 Revoked Expired As Unsigned
+foreach ($OptOn in @(0, 2, 6, 9, 10, 11, 13, 16, 17, 18)) {
     Set-RuleOption -FilePath $EnforceXml -Option $OptOn -ErrorAction Stop
 }
-$Keep18 = $AuditOptions -contains 'Disabled:Runtime FilePath Rule Protection'
-foreach ($OptOff in @(@(3, 14, 15, 18, 19, 20) | Where-Object { -not ($_ -eq 18 -and $Keep18) })) {
+foreach ($OptOff in @(3, 14, 15, 19, 20)) {
     # Option 3 = Enabled:Audit Mode -> Deleting Option 3 guarantees ENFORCE MODE!
     Set-RuleOption -FilePath $EnforceXml -Option $OptOff -Delete -ErrorAction Stop
 }
