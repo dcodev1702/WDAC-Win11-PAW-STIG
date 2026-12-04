@@ -39,7 +39,7 @@
 
 ## 1. Overview
 
-**STIG baseline:** Microsoft Windows PAW STIG **V3R3**, benchmark date **2026-04-01**, verified against DISA on **2026-12-04**. Kernel mode is **V-243450 / WPAW-00-001050 / `SV-243450r1192854_rule`**; user mode is **V-243451 / WPAW-00-001060 / `SV-243451r1192857_rule`**. Both are CAT II and require `2` (Enforced). V3R3 revised the full Rule IDs, not the Vulnerability IDs or STIG IDs, and removed the earlier ESS allowlisting **Not Applicable** exception. See the [baseline and official sources](../README.md#stig-baseline-and-identifiers). Script output and historical transcripts retain the correct, unchanged Vulnerability IDs.
+**STIG baseline:** Microsoft Windows PAW STIG **V3R3**, benchmark date **2026-04-01**, verified against DISA on **2026-12-04**. Kernel mode is **V-243450 / WPAW-00-001050 / `SV-243450r1192854_rule`**; user mode is **V-243451 / WPAW-00-001060 / `SV-243451r1192857_rule`**. Both are CAT II and require `2` (Enforced). See the [baseline and official sources](../README.md#stig-baseline-and-identifiers).
 
 ### 1.1 Architecture
 

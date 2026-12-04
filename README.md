@@ -11,9 +11,7 @@ Lock down Windows 11 Privileged Access Workstations (PAWs) with an **enforced Ap
 | **V-243450** | `WPAW-00-001050` | `SV-243450r1192854_rule` | CAT II | `CodeIntegrityPolicyEnforcementStatus = 2` (kernel mode enforced) |
 | **V-243451** | `WPAW-00-001060` | `SV-243451r1192857_rule` | CAT II | `UsermodeCodeIntegrityPolicyEnforcementStatus = 2` (user mode enforced) |
 
-**What changed:** V3R2 used `SV-243450r991589_rule` and `SV-243451r991589_rule`. V3R3 revised those **Rule IDs**, not the **Vulnerability IDs** or **STIG IDs**. Rule IDs identify rule revisions; they do not necessarily change with every benchmark release. The scripts' existing `V-243450` / `V-243451` labels therefore remain correct.
-
-V3R3 also removed the earlier Endpoint Security Solution (ESS) allowlisting **Not Applicable** exception from both checks. Do not carry that old exception forward. Both current checks still require **`2` (Enforced)**; Audit (`1`) is a finding. These are two checks in the **PAW STIG**, not evidence of compliance with the entire PAW STIG or the separate Windows 11 STIG.
+Both checks require **`2` (Enforced)**; Audit (`1`) is a finding. These are two checks in the **PAW STIG**, not evidence of compliance with the entire PAW STIG or the separate Windows 11 STIG.
 
 **Supported:** Windows 11 Enterprise **24H2 and later**, tested on **25H2** (build 28000). Both paths deploy a multiple-policy-format, unsigned base policy (`{GUID}.cip`) with `CiTool.exe`, which Windows 11 has had since 22H2; 22H2 and 23H2 are untested.
 
