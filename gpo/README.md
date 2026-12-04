@@ -39,6 +39,8 @@
 
 ## 1. Overview
 
+**STIG baseline:** Microsoft Windows PAW STIG **V3R3**, benchmark date **2026-04-01**, verified against DISA on **2026-12-04**. Kernel mode is **V-243450 / WPAW-00-001050 / `SV-243450r1192854_rule`**; user mode is **V-243451 / WPAW-00-001060 / `SV-243451r1192857_rule`**. Both are CAT II and require `2` (Enforced). V3R3 revised the full Rule IDs, not the Vulnerability IDs or STIG IDs, and removed the earlier ESS allowlisting **Not Applicable** exception. See the [baseline and official sources](../README.md#stig-baseline-and-identifiers). Script output and historical transcripts retain the correct, unchanged Vulnerability IDs.
+
 ### 1.1 Architecture
 
 ![WDAC multi-policy GPO deployment: a reference PAW builds one package at a time from the shared policy kit and publishes it to the Audit or the Enforce GPO in SYSVOL; both GPOs are linked to the target OU with exactly one link enabled; Windows 11 endpoints run Deploy-WDACPolicy.ps1 as SYSTEM from the startup script and a scheduled task, verify the SHA-256 hash, raise the CodeIntegrity log and deploy the {GUID}.cip with CiTool only when the version is higher; in Audit the reference PAW screens its 3076 events with 5_1 until clean, and only then is the Enforce package built from the same rules](images/WDAC-GPO-Architecture.png)

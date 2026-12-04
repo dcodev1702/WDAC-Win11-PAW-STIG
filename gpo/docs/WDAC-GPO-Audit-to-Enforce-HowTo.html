@@ -162,11 +162,13 @@ footer{color:var(--muted);font-size:12.5px;text-align:center;margin-top:8px}
 
 <!-- ============================================================ STIG -->
 <section id="stig" class="p-stig"><h2><span class="chip">1</span>The STIG requirements this satisfies</h2>
-<p>Both requirements come from the <b>Microsoft Windows Privileged Access Workstation (PAW) STIG</b>. Each needs an App Control (formerly WDAC, Device Guard code integrity) policy that is <b>enforced</b> on the PAW. They are checked separately: kernel mode and user mode must each read <b>2</b>.</p>
-<div class="tw"><table><thead><tr><th>Vuln ID</th><th>STIG ID</th><th>Severity</th><th>Requirement</th><th>What is checked</th><th>Passes when</th></tr></thead><tbody>
-<tr><td><b>V-243450</b></td><td><code>WPAW-00-001050</code></td><td>CAT II</td><td><b>Device Guard Code Integrity Policy</b>: the PAW must have an App Control code integrity policy deployed and active to restrict which applications can run.</td><td><code>Win32_DeviceGuard</code> &rarr; <code>CodeIntegrityPolicyEnforcementStatus</code> (kernel mode)</td><td><b>2</b> (Enforced)</td></tr>
-<tr><td><b>V-243451</b></td><td><code>WPAW-00-001060</code></td><td>CAT II</td><td><b>Device Guard User Mode Code Integrity (UMCI)</b>: the same requirement, verified separately for user mode. UMCI must be enforced, not just kernel mode.</td><td><code>Win32_DeviceGuard</code> &rarr; <code>UsermodeCodeIntegrityPolicyEnforcementStatus</code> (user mode)</td><td><b>2</b> (Enforced)</td></tr>
+<p>Both requirements come from the <b>Microsoft Windows Privileged Access Workstation (PAW) STIG V3R3</b>, benchmark date <b>2026-04-01</b>, verified against DISA on <b>2026-12-04</b>. Each needs an App Control (formerly WDAC, Device Guard code integrity) policy that is <b>enforced</b> on the PAW. They are checked separately: kernel mode and user mode must each read <b>2</b>.</p>
+<div class="tw"><table><thead><tr><th>Vuln ID</th><th>STIG ID</th><th>Full Rule ID (V3R3)</th><th>Severity</th><th>Requirement</th><th>What is checked</th><th>Passes when</th></tr></thead><tbody>
+<tr><td><b>V-243450</b></td><td><code>WPAW-00-001050</code></td><td><code>SV-243450r1192854_rule</code></td><td>CAT II</td><td><b>Device Guard Code Integrity Policy</b>: the PAW must have an App Control code integrity policy deployed and active to restrict which applications can run.</td><td><code>Win32_DeviceGuard</code> &rarr; <code>CodeIntegrityPolicyEnforcementStatus</code> (kernel mode)</td><td><b>2</b> (Enforced)</td></tr>
+<tr><td><b>V-243451</b></td><td><code>WPAW-00-001060</code></td><td><code>SV-243451r1192857_rule</code></td><td>CAT II</td><td><b>Device Guard User Mode Code Integrity (UMCI)</b>: the same requirement, verified separately for user mode. UMCI must be enforced, not just kernel mode.</td><td><code>Win32_DeviceGuard</code> &rarr; <code>UsermodeCodeIntegrityPolicyEnforcementStatus</code> (user mode)</td><td><b>2</b> (Enforced)</td></tr>
 </tbody></table></div>
+<p><b>Identifier changes:</b> V3R2 used <code>SV-243450r991589_rule</code> and <code>SV-243451r991589_rule</code>. V3R3 revised the full Rule IDs shown above; the Vulnerability IDs and STIG IDs did not change. Rule IDs do not necessarily change with every benchmark release. The scripts still print the correct, unchanged Vulnerability IDs.</p>
+<div class="note warn"><b class="t">V3R3 applicability change</b>Both checks removed the earlier Endpoint Security Solution (ESS) allowlisting <b>Not Applicable</b> exception. Do not use that superseded exception. This guide addresses these two PAW STIG checks, not the entire PAW STIG or the separate Windows 11 STIG.</div>
 <p><b>Values:</b> <code>0</code> = Not configured (finding) &middot; <code>1</code> = Audit (still a finding) &middot; <code>2</code> = Enforced (Not a Finding).</p>
 <h4>The official check (run it on the PAW in an elevated PowerShell)</h4>
 <pre><code>Get-CimInstance -ClassName Win32_DeviceGuard -Namespace root\Microsoft\Windows\DeviceGuard |
@@ -871,7 +873,8 @@ The report also has SYSTEM (computer, Windows build, uptime, who ran it), FINDIN
 <section id="resources" class="p-verify"><h2><span class="chip">13</span>Resources</h2>
 <div class="res">
 <div class="rcard p-stig"><h4>&#128737; DISA STIG</h4><ul>
-<li><a href="https://dl.dod.cyber.mil/wp-content/uploads/stigs/zip/U_MS_Windows_PAW_V3R3_STIG.zip">Microsoft Windows PAW STIG, V3R3 (DISA download, .zip)</a><span>V-243450 / WPAW-00-001050 and V-243451 / WPAW-00-001060, both CAT II. Open it in STIG Viewer for the full check and fix text.</span></li>
+<li><a href="https://www.cyber.mil/stigs/downloads/">DISA STIG document library</a><span>Verified 2026-12-04: Microsoft Windows PAW STIG V3R3, uploaded 2026-04-07.</span></li>
+<li><a href="https://dl.dod.cyber.mil/wp-content/uploads/stigs/zip/U_MS_Windows_PAW_V3R3_STIG.zip">Microsoft Windows PAW STIG, V3R3 (DISA download, .zip)</a><span>XCCDF benchmark date 2026-04-01. V-243450 / WPAW-00-001050 / SV-243450r1192854_rule and V-243451 / WPAW-00-001060 / SV-243451r1192857_rule, both CAT II. Open it in STIG Viewer for the full check and fix text.</span></li>
 <li><a href="https://learn.microsoft.com/en-us/windows/security/hardware-security/enable-virtualization-based-protection-of-code-integrity">Code integrity status values (Win32_DeviceGuard)</a><span>What 0 / 1 / 2 mean for the two properties the STIG checks</span></li>
 </ul></div>
 <div class="rcard p-prep"><h4>&#128218; App Control for Business: design</h4><ul>

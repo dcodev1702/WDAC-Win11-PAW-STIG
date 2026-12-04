@@ -2,10 +2,18 @@
 
 Lock down Windows 11 Privileged Access Workstations (PAWs) with an **enforced App Control for Business policy** (formerly WDAC) and close the two App Control findings of the **Microsoft Windows PAW STIG**. You choose how to deploy it: on **one device** with scripts, or to **an OU of PAWs** with Group Policy. Both paths start Audit-first, build the allow list from what your applications really load, and end with a STIG check that proves the result.
 
-| STIG | Vuln ID | STIG ID | Severity | Passes when (`Win32_DeviceGuard`) |
+## STIG Baseline and Identifiers
+
+**Verified 2026-12-04:** the [DISA document library](https://www.cyber.mil/stigs/downloads/) lists **Microsoft Windows PAW STIG V3R3** (uploaded 2026-04-07). The [official V3R3 ZIP](https://dl.dod.cyber.mil/wp-content/uploads/stigs/zip/U_MS_Windows_PAW_V3R3_STIG.zip) contains the XCCDF benchmark dated **2026-04-01** and the following identifiers:
+
+| Vuln ID | STIG ID | Full Rule ID (V3R3) | Severity | Passes when (`Win32_DeviceGuard`) |
 |---|---|---|:---:|---|
-| Microsoft Windows PAW STIG | **V-243450** | `WPAW-00-001050` | CAT II | `CodeIntegrityPolicyEnforcementStatus = 2` (kernel mode enforced) |
-| Microsoft Windows PAW STIG | **V-243451** | `WPAW-00-001060` | CAT II | `UsermodeCodeIntegrityPolicyEnforcementStatus = 2` (user mode enforced) |
+| **V-243450** | `WPAW-00-001050` | `SV-243450r1192854_rule` | CAT II | `CodeIntegrityPolicyEnforcementStatus = 2` (kernel mode enforced) |
+| **V-243451** | `WPAW-00-001060` | `SV-243451r1192857_rule` | CAT II | `UsermodeCodeIntegrityPolicyEnforcementStatus = 2` (user mode enforced) |
+
+**What changed:** V3R2 used `SV-243450r991589_rule` and `SV-243451r991589_rule`. V3R3 revised those **Rule IDs**, not the **Vulnerability IDs** or **STIG IDs**. Rule IDs identify rule revisions; they do not necessarily change with every benchmark release. The scripts' existing `V-243450` / `V-243451` labels therefore remain correct.
+
+V3R3 also removed the earlier Endpoint Security Solution (ESS) allowlisting **Not Applicable** exception from both checks. Do not carry that old exception forward. Both current checks still require **`2` (Enforced)**; Audit (`1`) is a finding. These are two checks in the **PAW STIG**, not evidence of compliance with the entire PAW STIG or the separate Windows 11 STIG.
 
 **Supported:** Windows 11 Enterprise **24H2 and later**, tested on **25H2** (build 28000). Both paths deploy a multiple-policy-format, unsigned base policy (`{GUID}.cip`) with `CiTool.exe`, which Windows 11 has had since 22H2; 22H2 and 23H2 are untested.
 

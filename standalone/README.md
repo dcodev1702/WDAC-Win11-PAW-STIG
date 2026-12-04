@@ -65,14 +65,14 @@ To exercise the harvester in scratch folders with native ConfigCI and simulated 
 
 ### 1.1 The Two STIG Findings This Guide Closes
 
-Both findings come from the **Microsoft Windows PAW STIG**. Each requires a Device Guard (App Control) code integrity policy that restricts which applications can run on the PAW.
+Both findings come from the **Microsoft Windows PAW STIG V3R3**, benchmark date **2026-04-01**, verified against DISA on **2026-12-04**. Each requires a Device Guard (App Control) code integrity policy that restricts which applications can run on the PAW. See the [baseline, official sources and identifier changes](../README.md#stig-baseline-and-identifiers).
 
-| Vulnerability ID | STIG ID | Severity | What it checks (`Win32_DeviceGuard`) | Passing value |
-|---|---|:---:|---|:---:|
-| **V-243450** | `WPAW-00-001050` | CAT II | `CodeIntegrityPolicyEnforcementStatus` — kernel-mode code integrity | **`2`** |
-| **V-243451** | `WPAW-00-001060` | CAT II | `UsermodeCodeIntegrityPolicyEnforcementStatus` — user-mode code integrity (UMCI) | **`2`** |
+| Vulnerability ID | STIG ID | Full Rule ID (V3R3) | Severity | What it checks (`Win32_DeviceGuard`) | Passing value |
+|---|---|---|:---:|---|:---:|
+| **V-243450** | `WPAW-00-001050` | `SV-243450r1192854_rule` | CAT II | `CodeIntegrityPolicyEnforcementStatus` — kernel-mode code integrity | **`2`** |
+| **V-243451** | `WPAW-00-001060` | `SV-243451r1192857_rule` | CAT II | `UsermodeCodeIntegrityPolicyEnforcementStatus` — user-mode code integrity (UMCI) | **`2`** |
 
-The Vulnerability ID and STIG ID stay the same across STIG releases; the Rule ID (`SV-243450r…_rule`) changes with each release.
+The Vulnerability IDs and STIG IDs are unchanged from V3R2; the full Rule IDs above are the V3R3 revisions. A Rule ID does not necessarily change with every benchmark release. V3R3 removed the earlier ESS allowlisting **Not Applicable** exception from both checks; do not use that superseded exception.
 
 `0` = **OFF** · `1` = **AUDIT** · `2` = **ENFORCING** (DISA's check text: *Not Configured · Audit · Enforced*). Only `2` passes. Every script prints the number with its meaning, e.g. `2 (ENFORCING)`. The values are recorded at every stage, so you can prove that **your** policy is what moves the PAW to `2 / 2`. `7_DISA_STIG_CHECK.ps1` also names the policy, version and GUID that produce each value (§10, Step 8.1).
 
