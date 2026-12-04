@@ -147,8 +147,8 @@ try {
         # The packages go to every device in the OU, and the same policy may serve other domains: nothing may name a user profile
         foreach ($F in (Get-WdacPortabilityFindings $AuditXml)) { Add-WdacResult $R $F.Status $F.Check $F.Detail }
         $Has18 = Test-WdacFilePathProtectionOff $Opts
-        Add-WdacResult $R $(if ($Has18) { 'OK' } else { 'WARN' }) 'Option 18' $(if ($Has18) { 'ON in the source and packages' } else { 'OFF in the source; step 1 enables it in the packages' })
-        Add-WdacFolderCheckResults $R (& $WdacFilePathFolderCheck (Get-WdacFilePathRules $AuditXml)) 'This device' -ProtectionOff
+        Add-WdacResult $R $(if ($Has18) { 'WARN' } else { 'OK' }) 'Option 18' $(if ($Has18) { 'ON in the source; step 1 removes it from the packages' } else { 'OFF in the source and new packages; runtime FilePath rule protection ON' })
+        Add-WdacFolderCheckResults $R (& $WdacFilePathFolderCheck (Get-WdacFilePathRules $AuditXml)) 'This device'
 
         # Files 5_1 writes (per enclave): report them, they are not needed yet
         foreach ($Name in 'Base-Audit-Merged.xml', 'Base-Enforce.xml') {

@@ -9,7 +9,7 @@
 
     What it proves:
       1. Kit: hashes match SHA256SUMS.txt, one GUID (PolicyID = BasePolicyID = PolicyGuid.txt), Audit Mode ON,
-         the XML compiles, no user-profile rule; its options (option 18 included) survive every step.
+         the XML compiles, no user-profile rule; option 18 is absent and the other baseline options survive every step.
       2. Helpers: OU-in-domain check, GPO names (set, derived from the OU, clash), GPO paths per domain, the
          portability gate, the FilePath folder check and its option-18 wording, rule comparison of identical
          policies (an empty list, not a 1-item array).
@@ -185,8 +185,7 @@ try {
     $KitOptions = Get-WdacPolicyOptions $KitAudit
     Assert-That ($S.PolicyID -ieq $Guid -and $S.BasePolicyID -ieq $Guid -and $S.PolicyType -eq 'Base Policy') 'Kit Base-Audit.xml identity' "v$($S.VersionEx), PolicyID = BasePolicyID = PolicyGuid.txt, $($S.PolicyType)"
     Assert-That ($KitOptions -contains 'Enabled:Audit Mode') 'Kit Base-Audit.xml mode' "options: $($KitOptions -join ', ')"
-    # Option 18 is recorded, not required: the later checks expect every step to keep the kit's choice
-    Assert-That (Test-WdacFilePathProtectionOff $KitOptions) 'Kit option 18' "the base must include $WdacOption18"
+    Assert-That (-not (Test-WdacFilePathProtectionOff $KitOptions)) 'Kit option 18' "the base must omit $WdacOption18"
     foreach ($Row in (Get-WdacPortabilityFindings $KitAudit)) { Assert-That ($Row.Status -eq 'OK') "Kit $($Row.Check)" $Row.Detail }
     # Compile the kit into the work folder only (a .cip there is never deployed)
     $Cip = Join-Path $WorkRoot 'kit-Base-Audit.cip'
@@ -487,7 +486,7 @@ try {
         $Row = $SC.Rows | Where-Object { $_.Check -eq 'Target OU' } | Select-Object -First 1
         Assert-That ($SC.ExitCode -eq 1 -and $Row.Status -eq 'FAIL' -and "$($Row.Detail)" -like '*is not an organizational unit*') "$K step 0 refuses a container" "exit $($SC.ExitCode): $($Row.Detail)"
 
-        # step 1 -Mode Audit: build from the kit (its options, option 18 included, are kept), then refuse a user-profile rule
+        # step 1 -Mode Audit: build from the kit, then refuse a user-profile rule
         $S1 = Invoke-WdacStep (Join-Path $Scr '1_GPO_build_packages.ps1') @{ Mode = 'Audit' }
         Assert-That ($S1.ExitCode -eq 0 -and -not (Format-Fails $S1)) "$K step 1 Audit build" "exit $($S1.ExitCode)$(if (Format-Fails $S1) { '; FAIL: ' + (Format-Fails $S1) })"
         # latest-<Mode>.txt points at the newest package folder; its manifest must name the kit (SHA-256) as the source,
@@ -554,15 +553,15 @@ try {
         # A second Audit build keeps the published rules and upgrades a legacy source without altering that source.
         $LegacyAudit = Join-Path $Root 'legacy-audit.xml'
         Copy-Item -LiteralPath $MA.PolicyXml -Destination $LegacyAudit
-        Set-RuleOption -FilePath $LegacyAudit -Option 18 -Delete
+        Set-RuleOption -FilePath $LegacyAudit -Option 18
         $LegacyHash = (Get-FileHash -LiteralPath $LegacyAudit -Algorithm SHA256).Hash
         $S1B = Invoke-WdacStep (Join-Path $Scr '1_GPO_build_packages.ps1') @{ Mode = 'Audit'; AuditXml = $LegacyAudit }
         $Row = $S1B.Rows | Where-Object { $_.Check -eq 'Rules of the published Audit' } | Select-Object -First 1
         Assert-That ($S1B.ExitCode -eq 0 -and $Row.Status -eq 'OK') "$K step 1 second Audit build keeps the published rules" "exit $($S1B.ExitCode): [$($Row.Status)] $($Row.Detail)"
         $NextAudit = Read-WdacManifest (Join-Path ((Get-Content -LiteralPath $PtrA -Raw).Trim()) 'Audit')
         Assert-That (((Get-WdacPolicyOptions $NextAudit.PolicyXml) -join '|') -eq ($KitOptions -join '|') -and
-            (Test-WdacFilePathProtectionOff @($NextAudit.Options)) -and
-            (Get-FileHash -LiteralPath $LegacyAudit -Algorithm SHA256).Hash -eq $LegacyHash) "$K step 1 defaults option 18 on in Audit" 'all other options unchanged; package XML and manifest match; legacy source untouched'
+            (-not (Test-WdacFilePathProtectionOff @($NextAudit.Options))) -and
+            (Get-FileHash -LiteralPath $LegacyAudit -Algorithm SHA256).Hash -eq $LegacyHash) "$K step 1 defaults option 18 off in Audit" 'all other options unchanged; package XML and manifest match; legacy source untouched'
 
         # 5_1 on a device that does not run the published (simulated) Audit package: STOP, nothing written
         if ($K -eq $Enclaves[0].Key) {
@@ -575,11 +574,11 @@ try {
             Assert-That ($S51.ExitCode -eq 1 -and "$($Stop.Detail)" -like '*does not run the published Audit package*' -and -not $Wrote) "$K step 5_1 stops on a device without the package" "exit $($S51.ExitCode), Source or latest.json changed: $Wrote - $($Stop.Detail)"
         }
 
-        # Enforce: the published Audit rules, with a legacy candidate missing option 18.
+        # Enforce: the published Audit rules, with a legacy candidate that still carries option 18.
         $EnforceXml = Join-Path $Src 'Base-Enforce.xml'
         Copy-Item -LiteralPath $MA.PolicyXml -Destination $EnforceXml -Force
         Set-RuleOption -FilePath $EnforceXml -Option 3 -Delete
-        Set-RuleOption -FilePath $EnforceXml -Option 18 -Delete
+        Set-RuleOption -FilePath $EnforceXml -Option 18
         $EnforceHash = (Get-FileHash -LiteralPath $EnforceXml -Algorithm SHA256).Hash
         # No harvest record yet: step 1 WARNs 'Audit before Enforce' and its Y/N prompt gets N (or cannot be shown): nothing built
         $SE1 = Invoke-WdacStep (Join-Path $Scr '1_GPO_build_packages.ps1') @{ Mode = 'Enforce' }
@@ -598,7 +597,7 @@ try {
         $EOptions = Get-WdacPolicyOptions $ME.PolicyXml
         $WantE = @($KitOptions | Where-Object { $_ -ne 'Enabled:Audit Mode' })
         Assert-That ([version]$VE -gt [version]$VA -and ($EOptions -join '|') -eq ($WantE -join '|') -and $ME.AuditCheck.Confirmed -eq $false) "$K step 1 Enforce options = kit options minus Audit Mode" "Enforce v$VE above Audit v$VA; $($EOptions.Count) option(s)$(if (Test-WdacFilePathProtectionOff $EOptions) { ', option 18 kept' }); confirmed at a prompt: $($ME.AuditCheck.Confirmed)"
-        Assert-That ((Test-WdacFilePathProtectionOff @($ME.Options)) -and (Get-FileHash -LiteralPath $EnforceXml -Algorithm SHA256).Hash -eq $EnforceHash) "$K step 1 defaults option 18 on in Enforce" 'manifest records option 18; legacy source untouched'
+        Assert-That ((-not (Test-WdacFilePathProtectionOff @($ME.Options))) -and (Get-FileHash -LiteralPath $EnforceXml -Algorithm SHA256).Hash -eq $EnforceHash) "$K step 1 defaults option 18 off in Enforce" 'manifest omits option 18; legacy source untouched'
 
         # step 2 -Mode Enforce, step 4 (both), then step 3 Enforce and step 4 again
         $S2E = Invoke-WdacStep (Join-Path $Scr '2_GPO_create_gpos.ps1') @{ Mode = 'Enforce'; NoConfirm = $true }

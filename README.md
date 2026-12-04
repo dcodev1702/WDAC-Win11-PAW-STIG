@@ -31,7 +31,7 @@ Both paths end with the same proof: [`7_DISA_STIG_CHECK.ps1`](gpo/scripts/7_DISA
 ```powershell
 # Run one step at a time in an elevated console, from standalone\scripts.
 .\0_pre-flight.ps1                       # prepare the device, record its starting state
-#   verify and copy the kit to C:\WDAC\Source; check FilePath allow-rule ACLs
+#   verify and copy the kit to C:\WDAC\Source; review the FilePath rule locations
 .\0_1_validate_base_policy.ps1           # check and fix the baseline, prove it compiles
 .\1_compile_and_deploy.ps1               # deploy the Audit baseline
 #   reboot, run every application
@@ -52,7 +52,7 @@ See the [Wizard-free standalone runbook](standalone/README.md#wizard-free-standa
 ```powershell
 # Run one step at a time, elevated, on the reference PAW in the target OU.
 .\0_GPO_pre-flight.ps1
-#   resolve FilePath write-access warnings before publishing
+#   review FilePath warnings; test any affected approved apps in Audit
 .\1_GPO_build_packages.ps1 -Mode Audit
 .\2_GPO_create_gpos.ps1 -Mode Audit
 .\4_GPO_validate_gpos.ps1 -Mode Audit
@@ -98,7 +98,7 @@ Both paths use the same event parser, policy checks and ConfigCI worker under `g
 
 ## The Policy Kit
 
-[`policy/`](policy/) holds the base policy both paths can start from: Microsoft's recommended driver and user-mode block rules, the allow rules for shared tooling, Audit Mode ON, one policy GUID (`{352CC1A2-5D94-4B47-890E-122AB8C73BAF}`), and SHA-256 checksums. Copy the kit to `C:\WDAC\Source` on the device that builds the policy and verify the checksums as shown in [the kit README](policy/README.md). **Both workflows enable option 18 by default** (`Disabled:Runtime FilePath Rule Protection`). This disables the runtime ACL check for FilePath rules; verify that only trusted administrators can write to any allowed path before rollout ([GPO README §3.2](gpo/README.md#32-one-policy-kit-four-enclaves)).
+[`policy/`](policy/) holds the base policy both paths can start from: Microsoft's recommended driver and user-mode block rules, the allow rules for shared tooling, Audit Mode ON, one policy GUID (`{352CC1A2-5D94-4B47-890E-122AB8C73BAF}`), and SHA-256 checksums. Copy the kit to `C:\WDAC\Source` on the device that builds the policy and verify the checksums as shown in [the kit README](policy/README.md). **Both workflows omit option 18** (`Disabled:Runtime FilePath Rule Protection`) so Windows keeps its default runtime check for FilePath allow rules. This does not change file or folder permissions ([GPO README §3.2](gpo/README.md#32-one-policy-kit-four-enclaves)).
 
 ## Proven
 

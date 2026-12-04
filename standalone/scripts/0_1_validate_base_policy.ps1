@@ -14,9 +14,9 @@
     Checks (each one becomes an OK / FIX / WARN / FAIL finding):
       1. Multiple Policy Format: PolicyType is 'Base Policy' and PolicyID equals BasePolicyID. This cannot be fixed here:
          a FAIL stops the script, and the policy must be recreated in the Wizard.
-      2. Rule options: the 11 required options ON (0, 2, 3, 6, 9, 10, 11, 13 Managed Installer, 16, 17, 18) and the 4
-         forbidden options OFF (14, 15, 19, 20). Each difference is a FIX. Option 18 disables the runtime FilePath
-         check, so a WARN reminds you that every FilePath rule folder must be admin-only in the image.
+      2. Rule options: the 10 required options ON (0, 2, 3, 6, 9, 10, 11, 13 Managed Installer, 16, 17) and the 5
+         forbidden options OFF (14, 15, 18, 19, 20). Each difference is a FIX. Removing option 18 keeps the
+         default Windows runtime FilePath rule protection enabled.
       3. Both recommended block lists merged: deny rules or denied signers in signing scenario 12 (user mode) and 131
          (kernel mode). WARN when a scenario has none.
       4. The 6 WSL deny rules of the Recommended User Mode Block Rules: WARN, or FIX (removed) with -AllowWSL.
@@ -68,7 +68,7 @@
     Step:      1.1 (Phase 2 - Baseline Audit Policy), after the Wizard (Step 1), before 1_compile_and_deploy.ps1
     Authors:   dcodev1702
     Created:   2026-10-23
-    Updated:   2026-12-03 (option 18 enabled by default)
+    Updated:   2026-12-03 (option 18 removed by default)
     Requires:  Windows PowerShell 5.1 or PowerShell 7, elevated session, ConfigCI module (Set-RuleOption,
                Remove-CIPolicyRule, ConvertFrom-CIPolicy)
     Repo:      https://github.com/dcodev1702/WDAC-Win11-PAW-STIG (standalone/scripts)
@@ -107,11 +107,11 @@ $RequiredOn = @(
     [pscustomobject]@{ Rule = 13; Option = 'Enabled:Managed Installer' }
     [pscustomobject]@{ Rule = 16; Option = 'Enabled:Update Policy No Reboot' }
     [pscustomobject]@{ Rule = 17; Option = 'Enabled:Allow Supplemental Policies' }
-    [pscustomobject]@{ Rule = 18; Option = 'Disabled:Runtime FilePath Rule Protection' }
 )
 $RequiredOff = @(
     [pscustomobject]@{ Rule = 14; Option = 'Enabled:Intelligent Security Graph Authorization' }
     [pscustomobject]@{ Rule = 15; Option = 'Enabled:Invalidate EAs on Reboot' }
+    [pscustomobject]@{ Rule = 18; Option = 'Disabled:Runtime FilePath Rule Protection' }
     [pscustomobject]@{ Rule = 19; Option = 'Enabled:Dynamic Code Security' }
     [pscustomobject]@{ Rule = 20; Option = 'Enabled:Revoked Expired As Unsigned' }
 )
@@ -144,8 +144,7 @@ $ToEnable = @($RequiredOn | Where-Object { $Opts -notcontains $_.Option })
 $ToDisable = @($RequiredOff | Where-Object { $Opts -contains $_.Option })
 foreach ($O in $ToEnable) { Add-Finding 'FIX' "Option $($O.Rule)" "$($O.Option) is missing - will be turned ON" }
 foreach ($O in $ToDisable) { Add-Finding 'FIX' "Option $($O.Rule)" "$($O.Option) is present - will be turned OFF" }
-Add-Finding 'WARN' 'FilePath rule safety' 'With option 18 enabled, Windows honors FilePath rules on any folder. Verify every allow-rule folder is writable only by trusted administrators.'
-if ($ToEnable.Count + $ToDisable.Count -eq 0) { Add-Finding 'OK' 'Rule options' 'all 11 required options ON (including 13 and 18); all 4 forbidden options OFF' }
+if ($ToEnable.Count + $ToDisable.Count -eq 0) { Add-Finding 'OK' 'Rule options' 'all 10 required options ON; all 5 forbidden options OFF (including 18: runtime FilePath protection ON)' }
 
 # 3. Both recommended block lists merged (Step 1, File Rules screen)
 #    Signing scenario 12 = user mode, 131 = kernel mode. A merged block list leaves deny file rules referenced in its

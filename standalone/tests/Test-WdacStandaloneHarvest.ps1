@@ -46,8 +46,8 @@ function New-Block([string]$Path, [string]$Sha256, [string]$Flat, [string]$Polic
 }
 function Get-TestCiTool {
     $global:LASTEXITCODE = 0
-    $InventoryId = $Guid.Trim('{}')
-    @{ Policies = @(@{ PolicyID = $InventoryId; BasePolicyID = $InventoryId; FriendlyName = $Name; VersionString = $Version;
+    $InventoryId = $script:Guid.Trim('{}')
+    @{ Policies = @(@{ PolicyID = $InventoryId; BasePolicyID = $InventoryId; FriendlyName = $script:Name; VersionString = $script:Version;
         IsAuthorized = $true; IsOnDisk = $true; IsEnforced = $true; IsSystemPolicy = $false; PolicyOptions = @('Enabled:Audit Mode') }) } | ConvertTo-Json -Depth 4
 }
 function Get-CimInstance { @{ LastBootUpTime = $Boot } }
@@ -87,10 +87,10 @@ $Boot = [datetime]::UtcNow.AddMinutes(-2)
 $OldestTime = $Boot.AddMinutes(-10)
 $Legacy = Join-Path $Work 'legacy.xml'
 Copy-Item -LiteralPath "$Archive.xml" -Destination $Legacy
-Set-RuleOption -FilePath "$Archive.xml" -Option 18 -Delete
+Set-RuleOption -FilePath "$Archive.xml" -Option 18
 ConvertFrom-CIPolicy -XmlFilePath "$Archive.xml" -BinaryFilePath "$Archive.cip" | Out-Null
 Copy-Item -LiteralPath "$Archive.cip" -Destination (Join-Path $Active "$Guid.cip")
-Assert-Stops { Get-WdacLocalAuditSource 'Get-TestCiTool' $Guid $Compiled $Active $Work } 'active Audit revision lacks option 18'
+Assert-Stops { Get-WdacLocalAuditSource 'Get-TestCiTool' $Guid $Compiled $Active $Work } 'active Audit revision still includes option 18'
 Copy-Item -LiteralPath $Legacy -Destination "$Archive.xml" -Force
 ConvertFrom-CIPolicy -XmlFilePath "$Archive.xml" -BinaryFilePath "$Archive.cip" | Out-Null
 Copy-Item -LiteralPath "$Archive.cip" -Destination (Join-Path $Active "$Guid.cip") -Force
@@ -119,7 +119,7 @@ Assert-That ($Built.Result -eq 'RulesBuilt' -and @($Evidence | Where-Object Rule
 $MergedRules = Get-WdacRuleSignatures $Merged
 Assert-That ($MergedRules.Contains("Scenario 131 rule Allow[Hash=$FallbackHash]") -and
     -not $MergedRules.Contains("Scenario 12 rule Allow[Hash=$FallbackHash]")) 'changed file uses the audited hash only in its kernel scenario'
-Assert-That (((Get-WdacPolicyOptions $Merged) -join '|') -eq ((Get-WdacPolicyOptions $Audit.Xml) -join '|') -and (Get-WdacMissingRules $Audit.Xml $Merged).Count -eq 0) 'merged Audit retains all base rules and options, including option 18'
+Assert-That (((Get-WdacPolicyOptions $Merged) -join '|') -eq ((Get-WdacPolicyOptions $Audit.Xml) -join '|') -and (Get-WdacMissingRules $Audit.Xml $Merged).Count -eq 0) 'merged Audit retains the base rules and leaves option 18 off'
 Assert-WdacLocalHarvestRecord $Built $Audit (Get-WdacLocalAuditWindow $Audit) $Merged 'DeployAudit'
 
 $Events = @(New-Block 'C:\Missing\unresolved.exe' '' '')

@@ -66,7 +66,7 @@ Microsoft's guidance is the same: *"All App Control for Business policy changes 
 | The endpoint script **never downgrades** | Going back from Enforce to Audit needs a new, higher Audit package (§11.2). |
 | Both GPOs are linked to the OU; **only one link is enabled** | `3_GPO_set_mode.ps1` disables before it enables; step 4 fails if both are on. |
 | **Disabling or deleting a GPO never removes the policy** from a device | Removal is an explicit step (`6_GPO_rollback.ps1 -Action RemovePolicy`). |
-| Each build enables **option 18** | The package copy gets option 18 even if the source lacks it. Option 3 selects Audit or Enforce; all other source options stay unchanged. Screen a published Audit revision with option 18 before building Enforce. |
+| Each build omits **option 18** | The base package copy drops option 18 from older sources. Option 3 selects Audit or Enforce; all other source options stay unchanged. Screen a published Audit revision without option 18 before building Enforce. |
 | The Enforce rules **are** the screened Audit rules | Step 1 compares them by content with the published Audit package before it compiles. |
 
 ### 1.4 Versions
@@ -136,7 +136,7 @@ The policy holds rules, options and one GUID. It names no domain, OU, computer o
 3. Run the flow (§4).
 
 > [!WARNING]
-> **Option 18 is ON in the kit and in every new base package.** `Disabled:Runtime FilePath Rule Protection` turns off the runtime ACL check for FilePath rules. Before rollout, verify that only trusted administrators can modify any allowed path, including subfolders covered by wildcards. Steps 0 and 5 report writable locations as **WARN**, not a deployment block. On the lab image, `C:\admin` (rule `%OSDRIVE%\admin\*`) inherited *Authenticated Users: Modify* from `C:\`. Remove standard-user write access in the image and verify effective access, or replace the wildcard with publisher or hash rules. A passing STIG check does not resolve a FilePath ACL warning.
+> **Option 18 is OFF in the kit and every new base package.** Omitting `Disabled:Runtime FilePath Rule Protection` keeps the Windows runtime ACL check on. Windows permissions still govern who can write. A user-writable path no longer qualifies for FilePath-based trust; use publisher or hash rules for approved files that need to run there. Steps 0 and 5 warn about missing or user-writable rule folders. When moving from an older policy that includes option 18, reboot and test the new Audit revision before enforcing.
 
 **Guards that keep it portable:**
 
@@ -219,7 +219,7 @@ Start-Process wsl.exe                            # on a PAW: the known-block tes
 | GPO names and whether the two GPOs exist | "will create" or "will UPDATE" |
 | `Base-Audit.xml`: GUID = `PolicyGuid.txt`, base policy, Audit Mode, **kit hash**, Option 13 | OK |
 | `Base-Audit.xml` portability | OK. FAIL prints the `Remove-CIPolicyRule` fix. |
-| FilePath rule folders on this PAW (same image as the endpoints) | `N of N rule folder(s) admin-only - option 18 present: …`. A missing or user-writable folder is a WARN. |
+| FilePath rule folders on this PAW (same image as the endpoints) | `N of N rule folder(s) admin-only - runtime FilePath rule protection ON`. A missing or user-writable folder is a WARN. |
 | `Base-Audit-Merged.xml`, `Base-Enforce.xml`, last harvest | reported (written later by `5_1`); a file of another policy GUID is a WARN |
 | Published Audit / Enforce packages | version and GUID, or *none yet*. Another GUID than `PolicyGuid.txt` is a **FAIL**: step 2 would refuse to publish (§11.4). |
 | Next package version | e.g. *"2026.12.1.2 - today …; highest known v2026.12.1.1 (source XML, this device's active policy, earlier packages, 0 published GPO payload(s))"* |
@@ -259,14 +259,14 @@ The source is `-EnforceXml` or `C:\WDAC\Source\Base-Enforce.xml`, which `5_1` wr
 | Screened | no harvest record, the last harvest screened another Audit version, or it was not **CLEAN** |
 | Same rules | the Enforce source differs from the published Audit package's rules (compared by content), or that package's XML is not on this PAW |
 
-The problems in the table produce a yellow **WARN** and a **Y/N prompt** (*"build an ENFORCE package WITHOUT a screened Audit policy"*). Answer **N** and complete screening. The script records any override in `AuditCheck.Confirmed`. **If the published Audit package for this GUID lacks option 18, the build stops outright:** build, publish, and screen a new Audit revision with option 18 first. The Enforce version must also be **above the published Audit version**.
+The problems in the table produce a yellow **WARN** and a **Y/N prompt** (*"build an ENFORCE package WITHOUT a screened Audit policy"*). Answer **N** and complete screening. The script records any override in `AuditCheck.Confirmed`. **If the published Audit package for this GUID includes option 18 or has no option metadata, the build stops outright:** build, publish, and screen a new Audit revision without option 18 first. The Enforce version must also be **above the published Audit version**.
 
 ### 6.3 Gate and Output
 
-Before anything compiles, the package copy gets option 18 enabled, option 3 set (Audit) or removed (Enforce), the name `<prefix>-<Mode>`, the ID `GPO-<MODE>-<version>`, and its version. The source XML is not changed. Then the gate checks:
+Before anything compiles, the builder removes option 18 from the base package copy if present, sets or removes option 3 (Audit or Enforce), and stamps the name `<prefix>-<Mode>`, the ID `GPO-<MODE>-<version>`, and its version. The source XML is not changed. Then the gate checks:
 
 - the GUID equals `PolicyGuid.txt` and the policy is a base policy;
-- the package enables option 18 and sets `Enabled:Audit Mode` for the requested mode; all other source options stay unchanged. An Enforce package's options must equal the published Audit's minus Audit Mode;
+- the base package omits option 18 and sets `Enabled:Audit Mode` for the requested mode; all other source options stay unchanged. An Enforce package's options must equal the published Audit's minus Audit Mode;
 - `<EKUs>`, `<FileRules>`, `<Signers>`, `<SigningScenarios>`, `<UpdatePolicySigners>` and `<CiSigners>` are **byte-identical** to the source;
 - **portability** of the policy and every `-SupplementalXml`.
 
@@ -324,7 +324,7 @@ Step 3 needs only the GPO of the requested mode to exist, links a published GPO 
 | `Win32_DeviceGuard` (`0` OFF · `1` AUDIT · `2` ENFORCING) | **V-243451 user `1 (AUDIT)`**, an open finding until Enforce. V-243450 kernel reads `1 (AUDIT)` or `2 (ENFORCING)`. |
 | 3076 / 3077 since deployment | reported; 3076 in Audit points to `5_1` |
 | FilePath rule folders of the published manifest, checked on the endpoint | admin-only; a missing or user-writable folder is a WARN, worded for option 18 (§3.2) |
-| Option 18 on the endpoint | the active policy must match the published manifest (ON for new packages) |
+| Option 18 on the endpoint | the active policy must match the published manifest (OFF for new base packages) |
 
 After the table, step 5 prints the **STIG check** for each computer: **green** `2 (ENFORCING)` = compliant, **yellow** `1 (AUDIT)` = logs only, **red** `0 (OFF)` = App Control is not active. For the full STIG report of a PAW (findings, which policies produce each value, rule options, Windows built-in policies), run `.\7_DISA_STIG_CHECK.ps1` on it.
 
@@ -479,8 +479,8 @@ Both tests run elevated, in Windows PowerShell 5.1 or PowerShell 7, and write on
 
 | Test | What it proves |
 |---|---|
-| [`tests/Test-WdacGpoPortability.ps1`](tests/Test-WdacGpoPortability.ps1) | The kit (hash, GUID, Audit Mode, portability, compiles, option 18 kept). The helpers (OU-in-domain, GPO names and paths, FilePath folder check and its option-18 wording, rule comparison). Then the **real steps** in two simulated domains with different names and OUs: `0`; `1`, `2`, `4 -Mode Audit` and `3 Audit`; a second Audit build that keeps every published rule; `5_1` **stopping** with nothing written on a device that doesn't run the simulated package; `1 -Mode Enforce` **refused** without a screening and built after a clean one with **options = kit minus Audit Mode**; `2`, `4`, `3 Enforce`, `4`; step 5's FilePath rows. In-memory stand-ins replace every AD and Group Policy command (the test refuses to start unless each resolves to its stand-in); each simulated SYSVOL is a folder behind `\\localhost\C$`; the real GPOs, links and active policies are compared before and after. |
-| [`tests/Test-WdacHarvest.ps1`](tests/Test-WdacHarvest.ps1) | Path conversion and user-name removal. Recorded 3076 + 3089 events (same XML shape as the log) joined and parsed. De-conflict against the kit base: one item per file, deny rules by hash, by file name and by denied signer, each only in its own scenario, exclusions, missing files, flags. Hash rules from events in the right scenario, never twice, schema-valid. A **whole harvest** in a scratch folder with real files (rules from the 5.1 ConfigCI worker) and missing ones (hash rules): RULES BUILT, every base rule and option kept (**option 18 too**), no user name, record and evidence. A **CLEAN** screening that writes `Base-Enforce.xml` with the same rules and options minus Audit Mode. The gate failing on a lost option 18 and on an Enforce policy with an extra rule. Real 3076 events of this computer parsed read-only. |
+| [`tests/Test-WdacGpoPortability.ps1`](tests/Test-WdacGpoPortability.ps1) | Validates kit hashes, GUID, options, portability and compilation. Exercises the GPO flow in two simulated enclaves, including builds that remove option 18 from older Audit and Enforce sources without editing them. Confirms the real GPOs, links and active policies remain unchanged. |
+| [`tests/Test-WdacHarvest.ps1`](tests/Test-WdacHarvest.ps1) | Exercises 3076/3089 correlation, exclusions and denies, file-based and hash rules, and a CLEAN screen with native ConfigCI. Verifies that the harvest does not change policy options (including the absence of option 18), and that Enforce removes only Audit Mode. |
 
 ```powershell
 .\tests\Test-WdacGpoPortability.ps1   # results: %TEMP%\WDAC-GPO-Portability-<stamp>\Test-WdacGpoPortability.csv
@@ -498,7 +498,7 @@ Both tests run elevated, in Windows PowerShell 5.1 or PowerShell 7, and write on
 - Refused with nothing changed: the other enclave's OU, a container, identical GPO names, a publish without confirmation, a user-profile rule, Enforce without `Base-Enforce.xml`, Enforce without a screening, `5_1` on a device that doesn't run the published package, and a publish into a GPO that carries another policy GUID (step 0 FAILs that row).
 - The harvest built 16 rules for 8 files (3 from the file on disk, 3 from event hashes, 1 kept blocked by a deny rule, 1 excluded), kept every base rule and option, named no user, and the CLEAN screening produced `Base-Enforce.xml` with the same rules. The driver on disk (`null.sys`) got its rule in the **kernel** scenario. 200 real 3076 events of this PAW parsed.
 - The real domain's GPOs, links and active policies were identical before and after.
-- The INFO rows show what the checks report on this PAW: `C:\admin` is writable by *Authenticated Users* (with option 18 that rule **is** honored — fix it in the image, §3.2), and five FilePath rule folders don't exist on this PAW. (Its CodeIntegrity log is 500 MB since the GPO package raised it, so the earlier log-size INFO rows are gone.)
+- In that run, the INFO rows reported that `C:\admin` was writable by *Authenticated Users* and five FilePath rule folders were missing. That historical test used the previous kit with option 18 on; new packages leave it off.
 
 ### 13.2 Proving Ground on One Device
 
@@ -546,7 +546,7 @@ The earlier two-package flow was proven this way in the lab in October 2026: a f
 | `5_1`: **WARN** *Log covers the window* / *CodeIntegrity log size* | The log wrapped or is below `CILogSizeMB` | Let the endpoint script raise it (Event 1003), reboot, use the apps, run `5_1` again |
 | `5_1`: **WARN** *Blocked by a deny rule* | A deny rule of the base matches the file (a Microsoft block rule or a denied signer) | It stays blocked under Enforce. Keep it blocked (`-ExcludedAppPattern`), or change the base policy deliberately. |
 | `5_1`: **WARN** *MSI, script and packaged-app events* | 8028 / 8039 events of this policy | `5_1` builds no rules for them; review the files listed |
-| Steps 0 / 5: **WARN** *FilePath folder … writable by …* | A FilePath rule folder is user-writable; with option 18 the rule is honored there | Remove the write access in the image (§3.2), or allow those files by publisher or hash |
+| Steps 0 / 5: **WARN** *FilePath folder … writable by …* | With option 18 off, the path alone does not grant trust | Screen the Audit events and use publisher or hash rules for approved files that need to run there. |
 | Steps 0 / 1 / 5_1: **FAIL** *user-profile rules* | A FilePath rule names `C:\Users\<name>` | Run the `Remove-CIPolicyRule` command the row prints, then the step again |
 | Step 5: **WARN** *state.json has no CILog record* | The endpoint ran a `Deploy-WDACPolicy.ps1` from before the log-size step | Publish a new package (1 and 2) |
 | Deploy log **2006** *CodeIntegrity … log NOT raised* | `wevtutil` failed, or a manual run without `-NoConfirm` | Check the log text; the policy itself was still deployed |

@@ -2,10 +2,10 @@
 .SYNOPSIS
     Harvests local CodeIntegrity 3076 and 3089 events without the App Control Policy Wizard.
 .DESCRIPTION
-    Run elevated after deploying a standalone Audit revision with option 18, rebooting, and testing the required apps.
+    Run elevated after deploying a standalone Audit revision without option 18, rebooting, and testing the required apps.
     Harvest (default) reports candidates and stages Base-Audit-Merged.xml, or Base-Enforce.xml when screening is CLEAN.
     It never deploys a policy. DeployAudit applies a reviewed merge; reboot and harvest again. Enforce rechecks the
-    current Audit window and applies the exact screened rules with Audit Mode off and option 18 retained.
+    current Audit window and applies the exact screened rules with Audit Mode and option 18 off.
 .PARAMETER Mode
     Harvest, DeployAudit or Enforce. Default: Harvest.
 .PARAMETER ExcludedAppPattern

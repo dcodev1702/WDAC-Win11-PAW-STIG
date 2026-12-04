@@ -29,7 +29,7 @@
       published Audit version, or the build stops.
 
     Gate (before anything is compiled)
-      The copy of the source gets option 18 enabled and option 3 (Enabled:Audit Mode) set for Audit or removed for Enforce,
+      The copy of the source gets option 18 removed and option 3 (Enabled:Audit Mode) set for Audit or removed for Enforce,
       plus the name <PolicyNamePrefix>-<Mode>, the PolicyID label GPO-<MODE>-<version> and the version. Then: the GUID must equal
       PolicyGuid.txt as a base policy; other source options must stay unchanged, and an Enforce package's options must equal
       the published Audit's minus Audit Mode; EKUs, FileRules, Signers, SigningScenarios,
@@ -180,8 +180,9 @@ try {
         if (-not $Pub['Audit']) { $Problems.Add("No Audit package is published in '$($Cfg.AuditGpoName)'$(if ($Cfg.PublishedError) { " (the GPOs could not be read: $($Cfg.PublishedError))" }): the rules were never run in Audit on the endpoints.") }
         elseif ($Pub['Audit'].Guid -ine $Guid) { $Problems.Add("The published Audit package is policy $($Pub['Audit'].Guid), not $Guid.") }
         else {
-            if (-not (Test-WdacFilePathProtectionOff @($Pub['Audit'].Manifest.Options))) {
-                throw 'STOP: the published Audit package lacks option 18. Build, publish, and screen a new Audit package before enforcing.'
+            if ($Pub['Audit'].Manifest.PSObject.Properties.Name -notcontains 'Options' -or
+                (Test-WdacFilePathProtectionOff @($Pub['Audit'].Manifest.Options))) {
+                throw 'STOP: the published Audit package must have option 18 off. Build, publish, and screen a new Audit package before enforcing.'
             }
             $AuditCheck.PublishedAudit = "v$($Pub['Audit'].Version)"
             $H = Get-WdacLatestHarvest $Cfg
@@ -232,8 +233,8 @@ try {
     Copy-Item -LiteralPath $Src -Destination $Xml -Force -ErrorAction Stop
     # Normalize the package copy, leaving the source unchanged.
     if ($Mode -eq 'Audit') { Set-RuleOption -FilePath $Xml -Option 3 -ErrorAction Stop } else { Set-RuleOption -FilePath $Xml -Option 3 -Delete -ErrorAction Stop }
-    if (-not (Test-WdacFilePathProtectionOff @($SrcDoc.SiPolicy.Rules.Rule.Option))) {
-        Set-RuleOption -FilePath $Xml -Option 18 -ErrorAction Stop
+    if (Test-WdacFilePathProtectionOff @($SrcDoc.SiPolicy.Rules.Rule.Option)) {
+        Set-RuleOption -FilePath $Xml -Option 18 -Delete -ErrorAction Stop
     }
     Set-CIPolicyIdInfo -FilePath $Xml -PolicyName "$($Cfg.PolicyNamePrefix)-$Mode" -PolicyId $Label -ErrorAction Stop | Out-Null
     Set-CIPolicyVersion -FilePath $Xml -Version $Version -ErrorAction Stop
@@ -242,12 +243,11 @@ try {
     $D = New-Object System.Xml.XmlDocument; $D.Load($Xml); $S = $D.SiPolicy
     $Ok = ($S.PolicyID -ieq $Guid -and $S.BasePolicyID -ieq $Guid -and $S.PolicyType -eq 'Base Policy')
     Add-WdacResult $R $(if ($Ok) { 'OK' } else { 'FAIL' }) "$Mode GUID" "$($S.PolicyID) / base $($S.BasePolicyID) / $($S.PolicyType) / v$($S.VersionEx) - PolicyGuid.txt $Guid"
-    $OS = @($SrcDoc.SiPolicy.Rules.Rule.Option | Where-Object { $_ -and $_ -ne 'Enabled:Audit Mode' }); $OB = @($S.Rules.Rule.Option | Where-Object { $_ -and $_ -ne 'Enabled:Audit Mode' })
-    if ($OS -notcontains $WdacOption18) { $OS += $WdacOption18 }
+    $OS = @($SrcDoc.SiPolicy.Rules.Rule.Option | Where-Object { $_ -and $_ -notin 'Enabled:Audit Mode', $WdacOption18 }); $OB = @($S.Rules.Rule.Option | Where-Object { $_ -and $_ -ne 'Enabled:Audit Mode' })
     $Diff = @(@($OS | Where-Object { $OB -notcontains $_ }) + @($OB | Where-Object { $OS -notcontains $_ }))
     $AuditOn = @($S.Rules.Rule.Option) -contains 'Enabled:Audit Mode'
     $OptOk = ($Diff.Count -eq 0 -and $AuditOn -eq ($Mode -eq 'Audit'))
-    Add-WdacResult $R $(if ($OptOk) { 'OK' } else { 'FAIL' }) 'Options' "Audit Mode $(if ($AuditOn) { 'ON' } else { 'OFF' }); expected source options with option 18 ON$(if ($Diff) { ' (difference: ' + ($Diff -join ', ') + ')' }): $(($OB | Sort-Object) -join ', ')"
+    Add-WdacResult $R $(if ($OptOk) { 'OK' } else { 'FAIL' }) 'Options' "Audit Mode $(if ($AuditOn) { 'ON' } else { 'OFF' }); expected source options with option 18 OFF$(if ($Diff) { ' (difference: ' + ($Diff -join ', ') + ')' }): $(($OB | Sort-Object) -join ', ')"
     $PathRules = Get-WdacFilePathRules $Xml
     $ProtectionOff = Test-WdacFilePathProtectionOff @($S.Rules.Rule.Option)
     Add-WdacResult $R 'OK' 'FilePath rules' "$($PathRules.Count) FilePath allow rule(s); $(if ($ProtectionOff) { "option 18 ($WdacOption18) is in the policy: Windows honors them on ANY folder, so every rule folder must be admin-only (0_GPO_pre-flight.ps1 and 5_GPO_validate_endpoint.ps1 check the ACLs)" } else { 'runtime FilePath rule protection is ON: Windows only honors them on admin-only folders' })"

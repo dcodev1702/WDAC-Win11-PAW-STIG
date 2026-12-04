@@ -15,7 +15,7 @@
       1. Chooses the next YYYY.MM.DD.N version (WDAC-Version.ps1): today's date and counter, never lower than the version
          CiTool.exe reports for this policy GUID, the archived PAW-WDAC-*_v<version>.cip files in C:\WDAC\Compiled, or
          the GPO packages built on this device.
-      2. Ensures option 18 is on and stamps C:\WDAC\Source\Base-Audit.xml with the name PAW-WDAC-Audit-Baseline, the ID label PAW-AUDIT-BASE-v1 and
+      2. Removes option 18 if present and stamps C:\WDAC\Source\Base-Audit.xml with the name PAW-WDAC-Audit-Baseline, the ID label PAW-AUDIT-BASE-v1 and
          that version. The PolicyID GUID is kept (never -ResetPolicyID) and saved to C:\WDAC\Source\PolicyGuid.txt,
          which scripts 4 and 6 read.
       3. Shows PolicyType, PolicyID, BasePolicyID, VersionEx and the rule options for review. This script does not check
@@ -84,8 +84,8 @@ $Known = @(Get-WdacActivePolicyVersion $PreDoc.SiPolicy.PolicyID) + @(Get-WdacVe
 $Next = Get-WdacNextVersion -Known $Known
 $Version = $Next.Versions[0]
 Write-Host "Policy version $Version ($($Next.Basis); highest known: $($Next.Highest))" -ForegroundColor Cyan
-if ($PreDoc.SiPolicy.Rules.Rule.Option -notcontains 'Disabled:Runtime FilePath Rule Protection') {
-    Set-RuleOption -FilePath $BaseXml -Option 18 -ErrorAction Stop
+if ($PreDoc.SiPolicy.Rules.Rule.Option -contains 'Disabled:Runtime FilePath Rule Protection') {
+    Set-RuleOption -FilePath $BaseXml -Option 18 -Delete -ErrorAction Stop
 }
 Set-CIPolicyIdInfo -FilePath $BaseXml -PolicyName 'PAW-WDAC-Audit-Baseline' -PolicyId 'PAW-AUDIT-BASE-v1' -ErrorAction Stop
 Set-CIPolicyVersion -FilePath $BaseXml -Version $Version -ErrorAction Stop
@@ -113,7 +113,7 @@ $PolicyGuid | Set-Content -LiteralPath 'C:\WDAC\Source\PolicyGuid.txt'
 # Prints the change in yellow and waits for Y/N; stops the script (nothing compiled or deployed) unless confirmed
 Confirm-WdacChange -NoConfirm:$NoConfirm -Action "deploy PAW-WDAC-Audit-Baseline v$Version in AUDIT mode on $($env:COMPUTERNAME)" -Detail @(
     "Policy $PolicyGuid is applied now with CiTool --update-policy (no reboot); it replaces any active version of the same policy.",
-    'Option 18 is ON: verify FilePath allow-rule folders are writable only by trusted administrators.',
+    'Option 18 is OFF: Windows applies its default runtime FilePath rule protection.',
     'AUDIT mode blocks nothing: Event 3076 records each file the policy would block.'
 )
 $CipFile = Join-Path 'C:\WDAC\Compiled' "$PolicyGuid.cip"

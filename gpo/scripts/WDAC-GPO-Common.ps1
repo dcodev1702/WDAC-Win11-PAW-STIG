@@ -490,7 +490,7 @@ $WdacFilePathFolderCheck = {
 
 # Option 18. Absent (the default): runtime FilePath rule protection is ON and Windows ignores a FilePath rule on a folder standard
 # users can write to. Present: protection is OFF and every FilePath rule is honored - also on a user-writable folder, where anyone
-# who can write a file can then run it. New packages enable option 18; the checks also explain older policies without it.
+# who can write a file can then run it. New base packages omit option 18; the checks also explain older policies with it.
 $WdacOption18 = 'Disabled:Runtime FilePath Rule Protection'
 # True when the option names (Get-WdacPolicyOptions) include option 18, i.e. runtime FilePath rule protection is OFF
 function Test-WdacFilePathProtectionOff($Options) { return (@($Options) -contains $WdacOption18) }
@@ -508,7 +508,7 @@ function Add-WdacFolderCheckResults($List, $Rows, [string]$Prefix, [switch]$Prot
             $Bad++
             # The wording follows option 18: the rule is honored (whoever can write there can run a file) or ignored (blocked)
             $Why = if ($ProtectionOff) { "and option 18 ($WdacOption18) is in the policy, so the rule IS honored: anyone who can write a file there can run it, also under Enforce. Remove write access for standard users in the image, or allow those files by publisher or hash and drop the FilePath rule." }
-                   else { '- runtime FilePath rule protection ignores the rule, so files there are BLOCKED under Enforce. Remove write access for standard users in the image, or allow those files by publisher or hash.' }
+                   else { '- runtime FilePath rule protection ignores the rule. Files there need another matching allow rule under Enforce. Use a publisher or hash rule for approved files.' }
             Add-WdacResult $List 'WARN' ("$Prefix FilePath folder").Trim() "$What is writable by $(@($F.Writers) -join '; ') $Why"
         }
     }

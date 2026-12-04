@@ -12,11 +12,11 @@ Each enclave makes its own `Base-Enforce.xml`. `5_1_GPO_harvest_audit_events.ps1
 
 ## What the base contains
 
-- **Options:** Unsigned System Integrity Policy, UMCI, Audit Mode, Advanced Boot Options Menu, Boot Audit On Failure, Inherit Default Policy, Update Policy No Reboot, Allow Supplemental Policies, Managed Installer, Required:WHQL, Disabled:Script Enforcement, and **option 18, Disabled:Runtime FilePath Rule Protection**. Both deployment paths enable option 18 by default and keep it when switching from screened Audit to Enforce.
+- **Options:** Unsigned System Integrity Policy, UMCI, Audit Mode, Advanced Boot Options Menu, Boot Audit On Failure, Inherit Default Policy, Update Policy No Reboot, Allow Supplemental Policies, Managed Installer, Required:WHQL, and Disabled:Script Enforcement. **Option 18 is absent** in the kit and in both deployment paths, in Audit and Enforce.
 - **Deny rules:** Microsoft's recommended driver block rules and user-mode block rules, including `MSBuild.exe`, `MSBuild.dll` and `Microsoft.Build.dll`.
 - **Allow rules for the shared tooling:** VMware Tools, Tenable Nessus, OpenSSL, HID ActivClient, DoD PKE InstallRoot, Splunk Universal Forwarder and Veeam, by publisher, file attributes, hash and folder path.
 
-**Option 18 and FilePath rules.** Option 18 disables the runtime ACL check for FilePath rules; it does not change folder permissions. Before rollout, verify that standard users cannot modify any FilePath allow location, including subfolders covered by wildcards. GPO steps 0 and 5 report unsafe ACLs as warnings. Restrict write access or replace the path allow rule with a publisher or hash rule before deploying.
+**Option 18 and FilePath rules.** With option 18 absent, Windows only honors a FilePath allow rule for paths writable exclusively by administrators. Windows file permissions still determine who can write. If an approved binary needs to run from a user-writable path, prefer a publisher or hash rule. Reboot and screen the new Audit revision before enforcing.
 
 No rule names a user profile, and the kit contains no lab user, computer or domain name. Step 1's portability gate refuses any policy that has such a rule.
 

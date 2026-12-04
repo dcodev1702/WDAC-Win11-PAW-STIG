@@ -39,8 +39,8 @@ function Get-WdacLocalAuditSource([string]$CiTool, [string]$Guid, [string]$Compi
         $Labels.Count -ne 1 -or -not $Labels[0].Value.String) {
         throw 'STOP: the archived Audit XML does not describe the active base policy.'
     }
-    if ($Policy.Rules.Rule.Option -notcontains 'Disabled:Runtime FilePath Rule Protection') {
-        throw 'STOP: the active Audit revision lacks option 18. Deploy and reboot into a new Audit revision with option 18 before harvesting. Use a copy of the archived XML to keep the current rules.'
+    if ($Policy.Rules.Rule.Option -contains 'Disabled:Runtime FilePath Rule Protection') {
+        throw 'STOP: the active Audit revision still includes option 18. Deploy and reboot into a new Audit revision without option 18 before harvesting. Use a copy of the archived XML to keep the current rules.'
     }
     $Probe = Join-Path $Work 'active-audit.cip'
     ConvertFrom-CIPolicy -XmlFilePath $Xml -BinaryFilePath $Probe -ErrorAction Stop | Out-Null
